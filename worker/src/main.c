@@ -1,5 +1,5 @@
 #include <worker_config.h>
-// #include "query_conexion.h"
+#include "worker_conexion.h"
 #include <utils/config.h>
 #include <utils/logger.h>
 #include <pthread.h>
@@ -21,8 +21,8 @@ int main(void)
     log_debug(logger, "Iniciando módulo worker");
     log_debug(logger, "Configuración worker cargada correctamente");
 
-    // iniciarConexiones();
+    iniciarConexiones();
 
     log_debug(logger, "Finalizando módulo worker");
-    // fin_conexion();
+    fin_conexion();
 }
