@@ -6,7 +6,9 @@ typedef enum
     OK = 0,
     // MASTER
     MASTER_HANDSHAKE = 100,
-
+    // STORAGE
+    STORAGE_HANDSHAKE = 200,
+    // ERRORES
     ERROR_OP = -1,
 } OP_CODES;
 

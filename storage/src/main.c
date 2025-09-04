@@ -21,10 +21,10 @@ int main(void)
     log_debug(logger, "Iniciando módulo storage");
     log_debug(logger, "Configuración storage cargada correctamente");
 
-    //iniciarConexiones();
+    iniciarConexiones();
 
-    //while(server_escuchar("Servidor Storage"));
+    while(server_escuchar("Servidor Storage"));
 
     log_debug(logger, "Finalizando módulo storage");
-    //fin_conexion();
+    fin_conexion();
 }
