@@ -1,4 +1,5 @@
 #include <master_config.h>
+#include "master_conexion.h"
 #include <utils/config.h>
 #include <utils/logger.h>
 #include <pthread.h>
@@ -20,5 +21,10 @@ int main(void)
     log_debug(logger, "Iniciando módulo master");
     log_debug(logger, "Configuración master cargada correctamente");
 
+    iniciarConexiones();
+
+    while(server_escuchar("Servidor Master"));
+
     log_debug(logger, "Finalizando módulo master");
+    fin_conexion();
 }
