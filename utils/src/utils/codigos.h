@@ -1,5 +1,5 @@
-#ifndef SRC_CODIGOS_CODIGOS_H_
-#define SRC_CODIGOS_CODIGOS_H_
+#ifndef CODIGOS_H_
+#define CODIGOS_H_
 
 typedef enum
 {
@@ -10,4 +10,4 @@ typedef enum
     ERROR_OP = -1,
 } OP_CODES;
 
-#endif
+#endif // CODIGOS_H_

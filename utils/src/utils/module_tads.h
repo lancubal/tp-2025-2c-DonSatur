@@ -8,4 +8,4 @@
 #include <sys/time.h>
 
 
-#endif
+#endif // MODULE_TADS_H

@@ -1,7 +1,3 @@
-//
-// Created by utnso on 4/5/24.
-//
-
 #include "server.h"
 
 /**
@@ -17,11 +13,10 @@
  * Luego, pone el servidor en modo de escucha para conexiones entrantes.
  * Si ocurre un error en cualquiera de estos pasos, la función registra el error y retorna -1.
  *
- * @param ip La dirección IP en la que se iniciará el servidor.
  * @param puerto El puerto en el que se iniciará el servidor.
  * @return El descriptor de socket del servidor iniciado, o -1 si hubo un error.
  */
-int startServer(char* ip, char* puerto)
+int startServer(char* puerto)
 {
     int socket_servidor;
 
@@ -34,7 +29,7 @@ int startServer(char* ip, char* puerto)
     hints.ai_flags = AI_PASSIVE;
 
     // Obtenemos la información de la dirección
-    getaddrinfo(ip, puerto, &hints, &servinfo);
+    getaddrinfo(NULL, puerto, &hints, &servinfo);
     if(errno != 0)
     {
         log_error(logger, "Error en getaddrinfo: %d\n", errno);
@@ -122,19 +117,18 @@ int esperar_cliente(const char* name, int socket_servidor) {
  * Esta función inicia un servidor para un proceso específico en la dirección IP y puerto especificados.
  * Si ocurre un error al iniciar el servidor, la función registra el error y termina el programa.
  *
- * @param ip La dirección IP en la que se iniciará el servidor.
  * @param puerto El puerto en el que se iniciará el servidor.
  * @param proceso El nombre del proceso para el que se está iniciando el servidor.
  * @return El descriptor de socket del servidor iniciado.
  */
-int iniciarServerProceso(char* ip, char* puerto, char* proceso) {
+int iniciarServerProceso(char* puerto, char* proceso) {
     //Iniciar servidor
-    int socketServidor = startServer(ip, puerto);
+    int socketServidor = startServer(puerto);
     if(errno != 0) {
         log_error(logger, "Error al iniciar servidor de %s: %s", proceso, strerror(errno));
         exit(-1);
     }
-    log_info(logger, "Servidor de %s iniciado en: %s:%s", proceso, ip, puerto);
+    log_info(logger, "Servidor de %s iniciado en: %s", proceso, puerto);
 
     return socketServidor;
 }
@@ -150,4 +144,3 @@ void disconnectServer(int socketServidor)
 {
     close(socketServidor);
 }
-

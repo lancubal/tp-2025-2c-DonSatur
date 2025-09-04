@@ -10,7 +10,7 @@ int masterSocket = -1;
 
 void iniciarConexiones()
 {
-    masterSocket = iniciarServerProceso(master_config->ip, master_config->puerto_escucha, "Master");
+    masterSocket = iniciarServerProceso(master_config->puerto_escucha, "Master");
 }
 
 void procesar_conexion(void *void_args)

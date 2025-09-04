@@ -1,7 +1,3 @@
-//
-// Created by utnso on 4/5/24.
-//
-
 #include "client.h"
 
 /**
@@ -67,4 +63,3 @@ void disconnectClient(int socketCliente)
 {
     close(socketCliente);
 }
-

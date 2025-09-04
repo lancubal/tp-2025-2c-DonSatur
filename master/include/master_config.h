@@ -9,9 +9,10 @@
 // Estructura para almacenar la configuración del Master
 typedef struct
 {
-    char *ip;
-    char *puerto_escucha;
-    char *log_level;
+    char* puerto_escucha;
+    char* algoritmo_planificacion;
+    int tiempo_aging;
+    char* log_level;
 } master_config_t;
 
 // Variable global para la configuración del Master

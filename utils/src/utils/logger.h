@@ -1,5 +1,5 @@
-#ifndef _LOGGER_H_
-#define _LOGGER_H_
+#ifndef LOGGER_H_
+#define LOGGER_H_
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -12,4 +12,4 @@ t_log* crear_logger_con_nombre(const char* nombre_archivo);
 t_log* crear_logger_con_nivel(t_log_level log_level);
 t_log* crear_logger_con_nombre_y_nivel(const char* nombre_archivo, t_log_level log_level);
 
-#endif
+#endif // LOGGER_H_

@@ -1,9 +1,5 @@
-//
-// Created by utnso on 4/5/24.
-//
-
-#ifndef TP_2024_1C_GRUPO_CLIENT_H
-#define TP_2024_1C_GRUPO_CLIENT_H
+#ifndef CLIENT_H
+#define CLIENT_H
 
 #include<unistd.h>
 #include<netdb.h>
@@ -23,4 +19,4 @@ int connectToServer(char*, char*);
 void disconnectClient(int);
 extern socketsT* sockets;
 
-#endif //TP_2024_1C_GRUPO_CLIENT_H
+#endif //CLIENT_H
