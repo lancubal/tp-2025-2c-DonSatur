@@ -4,12 +4,12 @@
 typedef enum
 {
     OK = 0,
-    // MASTER
-    MASTER_HANDSHAKE = 100,
     // STORAGE
     STORAGE_HANDSHAKE = 200,
     // QUERY
     QUERY_HANDSHAKE = 300,
+    QUERY_RESULT = 301,        // Resultado/información leída de la query
+    QUERY_FINISHED = 302,      // Aviso de finalización de la query
     // WORKER
     WORKER_HANDSHAKE = 400,
     // ERRORES

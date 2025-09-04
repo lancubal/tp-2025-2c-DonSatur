@@ -21,20 +21,12 @@ typedef struct {
     char* payload;
 } t_packet;
 
-typedef struct {
-    char* archivo_query;
-    int prioridad;
-} t_query_info;
-
 void loggear_mensaje_recibido(OP_CODES op_code);
 
 // Serializers and deserializers
 typedef void (*serializer)(void *data, char **buffer, size_t *size);
 void serialize_packet(void* packet, char** buffer, size_t *size);
 void deserialize_packet(char* buffer, size_t size, t_packet* packet);
-
-void serialize_query_info(void* data, char** buffer, size_t* size);
-void deserialize_query_info(char* buffer, size_t size, t_query_info* query_info);
 
 // Packet management
 t_packet* create_packet(OP_CODES op_code, size_t payload_size, void* data, serializer serializer_func);

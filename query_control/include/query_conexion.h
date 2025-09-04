@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 #include <string.h>
+#include <stdio.h>
 #include <inttypes.h>
 #include <commons/log.h>
 #include <pthread.h>

@@ -12,6 +12,10 @@ void iniciarConexiones()
 {
     socketMaster = connectToServer(query_config->ip_master, query_config->puerto_master);
 
+    // Log obligatorio: Conexión al master
+    log_info(logger, "## Conexión al Master exitosa. IP: %s, Puerto: %s",
+             query_config->ip_master, query_config->puerto_master);
+
     t_query_info query_info;
     query_info.archivo_query = archivo_query;
     query_info.prioridad = prioridad;
@@ -24,6 +28,10 @@ void iniciarConexiones()
     packet->op_code = QUERY_HANDSHAKE;
     packet->payload_size = payload_size;
     packet->payload = payload;
+
+    // Log obligatorio: Envío de Query
+    log_info(logger, "## Solicitud de ejecución de Query: %s, prioridad: %d",
+             archivo_query, prioridad);
 
     send_packet(socketMaster, packet);
     free(payload);
@@ -85,7 +93,63 @@ void esperar_mensajes_master()
                     log_debug(logger, "Mensaje OK recibido del MASTER");
                     break;
 
+                case QUERY_RESULT:
+                {
+                    log_info(logger, "Resultado de query recibido del MASTER");
+
+                    // Procesar la información leída por la Query
+                    if (packet->payload != NULL && packet->payload_size > 0) {
+                        // Deserializar el resultado de la query
+                        t_query_result* resultado = malloc(sizeof(t_query_result));
+                        deserialize_query_result((char*)packet->payload, packet->payload_size, resultado);
+
+                        // Log obligatorio: Lectura de archivo con formato específico
+                        log_info(logger, "## Lectura realizada: Archivo %s:%s, contenido: %s",
+                                resultado->file_name, resultado->tag, resultado->datos);
+
+                        // Mostrar los resultados
+                        printf("RESULTADO QUERY: Archivo=%s, Tag=%s, Datos=%s\n",
+                               resultado->file_name, resultado->tag, resultado->datos);
+
+                        // Liberar memoria
+                        free(resultado->file_name);
+                        free(resultado->tag);
+                        free(resultado->datos);
+                        free(resultado);
+                    } else {
+                        log_warning(logger, "Resultado de query vacío recibido");
+                    }
+                    break;
+                }                case QUERY_FINISHED:
+                {
+                    log_info(logger, "Query finalizada - Aviso recibido del MASTER");
+
+                    // Procesar el aviso de finalización
+                    if (packet->payload != NULL && packet->payload_size > 0) {
+                        char* mensaje_finalizacion = malloc(packet->payload_size + 1);
+                        memcpy(mensaje_finalizacion, packet->payload, packet->payload_size);
+                        mensaje_finalizacion[packet->payload_size] = '\0';
+
+                        // Log obligatorio: Finalización de la Query con motivo
+                        log_info(logger, "## Query Finalizada - %s", mensaje_finalizacion);
+                        printf("QUERY FINALIZADA: %s\n", mensaje_finalizacion);
+
+                        free(mensaje_finalizacion);
+                    } else {
+                        // Log obligatorio: Finalización de la Query sin motivo específico
+                        log_info(logger, "## Query Finalizada - Completada exitosamente");
+                        printf("QUERY FINALIZADA\n");
+                    }
+
+                    // La query ha terminado, salir del bucle
+                    free(packet->payload);
+                    free(packet);
+                    return;
+                }
+
                 case ERROR_OP:
+                    // Log obligatorio: Finalización de la Query por error
+                    log_info(logger, "## Query Finalizada - Error recibido del MASTER");
                     log_error(logger, "Error recibido del MASTER");
                     free(packet->payload);
                     free(packet);
@@ -99,11 +163,15 @@ void esperar_mensajes_master()
             free(packet->payload);
             free(packet);
         } else {
+            // Log obligatorio: Finalización de la Query por error de conexión
+            log_info(logger, "## Query Finalizada - Error de conexión con el MASTER");
             log_error(logger, "Error al recibir mensaje del MASTER o conexión cerrada");
             free(packet);
             break;
         }
     }
 
+    // Log obligatorio: Finalización de la Query por fin del bucle
+    log_info(logger, "## Query Finalizada - Conexión terminada");
     log_debug(logger, "Finalizando espera de mensajes del MASTER");
 }
