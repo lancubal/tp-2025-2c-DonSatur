@@ -43,7 +43,7 @@ int connectToServer(char *ip, char* puerto)
         exit(-1);
     }
     // Registra la conexión exitosa
-    log_info(logger, "Conectado a %s:%s", ip, puerto);
+    log_debug(logger, "Conectado a %s:%s", ip, puerto);
 
     // Libera la información del servidor
     freeaddrinfo(server_info);

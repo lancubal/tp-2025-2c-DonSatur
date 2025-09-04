@@ -100,7 +100,7 @@ int esperar_cliente(const char* name, int socket_servidor) {
     }
 
     // Registrar la conexión exitosa del cliente
-    log_info(logger, "Cliente conectado (a %s)\n", name);
+    log_debug(logger, "Cliente conectado (a %s)\n", name);
 
     // Devolver el descriptor de socket del cliente conectado
     return socket_cliente;
@@ -128,7 +128,7 @@ int iniciarServerProceso(char* puerto, char* proceso) {
         log_error(logger, "Error al iniciar servidor de %s: %s", proceso, strerror(errno));
         exit(-1);
     }
-    log_info(logger, "Servidor de %s iniciado en: %s", proceso, puerto);
+    log_debug(logger, "Servidor de %s iniciado en: %s", proceso, puerto);
 
     return socketServidor;
 }

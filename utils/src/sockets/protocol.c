@@ -186,16 +186,16 @@ void loggear_paquete(t_packet *packet)
         return;
     }
 
-    log_info(logger, "Paquete:");
-    log_info(logger, "  Código de operación: %d", packet->op_code);
-    log_info(logger, "  Tamaño del payload: %zu", packet->payload_size);
+    log_debug(logger, "Paquete:");
+    log_debug(logger, "  Código de operación: %d", packet->op_code);
+    log_debug(logger, "  Tamaño del payload: %zu", packet->payload_size);
     if (packet->payload != NULL)
     {
-        log_info(logger, "  Payload: %.*s", (int)packet->payload_size, (char *)packet->payload);
+        log_debug(logger, "  Payload: %.*s", (int)packet->payload_size, (char *)packet->payload);
     }
     else
     {
-        log_info(logger, "  Payload: NULL");
+        log_debug(logger, "  Payload: NULL");
     }
 }
 

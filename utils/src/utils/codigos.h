@@ -1,5 +1,5 @@
-#ifndef CODIGOS_H_
-#define CODIGOS_H_
+#ifndef CODIGOS_H
+#define CODIGOS_H
 
 typedef enum
 {
@@ -10,10 +10,12 @@ typedef enum
     STORAGE_HANDSHAKE = 200,
     // QUERY
     QUERY_HANDSHAKE = 300,
+    // WORKER
+    WORKER_HANDSHAKE = 400,
     // ERRORES
     ERROR_OP = -1,
 } OP_CODES;
 
 const char *op_code_to_string(OP_CODES op_code);
 
-#endif // CODIGOS_H_
+#endif // CODIGOS_H
