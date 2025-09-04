@@ -10,7 +10,7 @@
 typedef struct
 {
     char *ip_master;
-    char *puerto_escucha;
+    char *puerto_master;
     char *log_level;
 } query_config_t;
 

@@ -1,5 +1,5 @@
 #include <query_config.h>
-//#include "master_conexion.h"
+#include "query_conexion.h"
 #include <utils/config.h>
 #include <utils/logger.h>
 #include <pthread.h>
@@ -21,10 +21,8 @@ int main(void)
     log_debug(logger, "Iniciando módulo query");
     log_debug(logger, "Configuración query cargada correctamente");
 
-    //iniciarConexiones();
-
-    //while(server_escuchar("Servidor Query"));
+    iniciarConexiones();
 
     log_debug(logger, "Finalizando módulo query");
-    //fin_conexion();
+    fin_conexion();
 }

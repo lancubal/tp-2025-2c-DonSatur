@@ -14,9 +14,6 @@
 #include "sockets/client.h"
 #include <semaphore.h>
 
-
-extern char* instrucciones[];
-
 void iniciarConexiones();
 int server_escuchar(char* server_name);
 void procesar_conexion(void* void_args);
