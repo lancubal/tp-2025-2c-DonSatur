@@ -18,7 +18,7 @@ int main(int argc, char *argv[])
     // Verificar que se hayan pasado los parámetros correctos
     if (argc != 4) {
         printf("Uso: %s [archivo_config] [archivo_query] [prioridad]\n", argv[0]);
-        printf("Ejemplo: %s query.config consulta.sql 5\n", argv[0]);
+        printf("Ejemplo: %s query.config unaQuery 5\n", argv[0]);
         exit(EXIT_FAILURE);
     }
 

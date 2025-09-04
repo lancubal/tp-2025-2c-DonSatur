@@ -1,44 +1,55 @@
-# tp-scaffold
-
-Esta es una plantilla de proyecto diseñada para generar un TP de Sistemas
-Operativos de la UTN FRBA.
-
-## Dependencias
-
-Para poder compilar y ejecutar el proyecto, es necesario tener instalada la
-biblioteca [so-commons-library] de la cátedra:
-
-```bash
-git clone https://github.com/sisoputnfrba/so-commons-library
-cd so-commons-library
-make debug
-make install
-```
+# TP Sistemas Operativos 2025 2C DonSatur
 
 ## Compilación y ejecución
 
 Cada módulo del proyecto se compila de forma independiente a través de un
 archivo `makefile`. Para compilar un módulo, es necesario ejecutar el comando
-`make` desde la carpeta correspondiente.
+`make` desde la carpeta correspondiente. (/master, /storage, /worker y /query_control)
 
 El ejecutable resultante de la compilación se guardará en la carpeta `bin` del
-módulo. Ejemplo:
+módulo.
+
+### Orden de ejecucion
+Master -> Storage -> Worker -> Query
+
+Ejemplo de ejecucion (En terminales separadas)
+```sh
+cd master
+make
+./bin/master
+```
 
 ```sh
-cd kernel
+cd storage
 make
-./bin/kernel
+./bin/storage
 ```
 
-## Importar desde Visual Studio Code
-
-Para importar el workspace, debemos abrir el archivo `tp.code-workspace` desde
-la interfaz o ejecutando el siguiente comando desde la carpeta raíz del
-repositorio:
-
-```bash
-code tp.code-workspace
+```sh
+cd worker
+make
+bin/worker worker.config WORKER_01
 ```
+
+```sh
+cd query_control
+make
+bin/query_control query.config unaQuery 0
+```
+
+## Archivos importantes
+
+*_config: Se encargan de la carga de los archivos de configuracion de los modulos
+
+*_conexion: Se encargan de iniciar y conectar los servidores e interpretar las peticiones entre modulos
+
+### Utils
+codigos: Definen los codigos de operacion usados en las peticiones
+
+module_tads: Definen las estructuras que seran usadas por multiples modulos, entre ellas las estructuas usadas en las peticiones y sus funciones de serializacion necesarias para enviarlas en paquetes.
+
+
+
 
 ## Checkpoint
 
