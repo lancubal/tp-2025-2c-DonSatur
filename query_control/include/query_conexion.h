@@ -14,9 +14,13 @@
 #include "sockets/client.h"
 #include <semaphore.h>
 
+extern char* archivo_query;
+extern int prioridad;
+
 void iniciarConexiones();
 int server_escuchar(char* server_name);
 void procesar_conexion(void* void_args);
 void fin_conexion();
+void esperar_mensajes_master();
 
 #endif // QUERY_CONEXION_H

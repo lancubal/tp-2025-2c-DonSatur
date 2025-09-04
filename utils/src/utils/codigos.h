@@ -8,6 +8,8 @@ typedef enum
     MASTER_HANDSHAKE = 100,
     // STORAGE
     STORAGE_HANDSHAKE = 200,
+    // QUERY
+    QUERY_HANDSHAKE = 300,
     // ERRORES
     ERROR_OP = -1,
 } OP_CODES;

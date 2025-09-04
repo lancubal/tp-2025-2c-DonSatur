@@ -205,3 +205,38 @@ void loggear_mensaje_recibido(OP_CODES op_code)
 {
     log_debug(logger, "Mensaje recibido: %s", op_code_to_string(op_code));
 }
+
+void serialize_query_info(void* data, char** buffer, size_t* size) {
+    t_query_info* query_info = (t_query_info*)data;
+
+    // Calcular el tamaño del buffer
+    *size = sizeof(int) + strlen(query_info->archivo_query) + 1; // +1 para el null terminator
+
+    // Asignar memoria para el buffer
+    *buffer = malloc(*size);
+    if (*buffer == NULL) {
+        log_error(logger, "Error al asignar memoria para el buffer: %s", strerror(errno));
+        return;
+    }
+
+    // Copiar los datos al buffer
+    size_t offset = 0;
+    memcpy(*buffer + offset, &query_info->prioridad, sizeof(int));
+    offset += sizeof(int);
+    strcpy(*buffer + offset, query_info->archivo_query); // Copiar la cadena con null terminator
+}
+
+void deserialize_query_info(char* buffer, size_t size, t_query_info* query_info) {
+    // Copiar los datos del buffer a la estructura
+    size_t offset = 0;
+    memcpy(&query_info->prioridad, buffer + offset, sizeof(int));
+    offset += sizeof(int);
+
+    // Asignar memoria para la cadena y copiarla
+    query_info->archivo_query = malloc(size - sizeof(int));
+    if (query_info->archivo_query == NULL) {
+        log_error(logger, "Error al asignar memoria para archivo_query: %s", strerror(errno));
+        return;
+    }
+    strcpy(query_info->archivo_query, buffer + offset); // Copiar la cadena con null terminator
+}

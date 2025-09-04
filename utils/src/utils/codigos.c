@@ -13,6 +13,8 @@ const char *op_code_to_string(OP_CODES op_code)
         return "MASTER_HANDSHAKE";
     case STORAGE_HANDSHAKE:
         return "STORAGE_HANDSHAKE";
+    case QUERY_HANDSHAKE:
+        return "QUERY_HANDSHAKE";
     case ERROR_OP:
         return "ERROR_OP";
     default:
