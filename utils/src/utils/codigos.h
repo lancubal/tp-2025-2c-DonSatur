@@ -12,4 +12,6 @@ typedef enum
     ERROR_OP = -1,
 } OP_CODES;
 
+const char *op_code_to_string(OP_CODES op_code);
+
 #endif // CODIGOS_H_

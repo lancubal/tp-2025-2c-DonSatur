@@ -21,7 +21,6 @@ typedef struct {
     char* payload;
 } t_packet;
 
-const char* op_code_to_string(OP_CODES op_code);
 void loggear_mensaje_recibido(OP_CODES op_code);
 
 // Serializers and deserializers

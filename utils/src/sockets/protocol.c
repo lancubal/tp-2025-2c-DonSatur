@@ -199,26 +199,7 @@ void loggear_paquete(t_packet *packet)
     }
 }
 
-// TODO: MOVER A CODIGOS.H
 // TODO: MOVER SERIALIZADORES A UN ARCHIVO APARTE JUNTO LAS ESTRUCTURAS
-
-const char *op_code_to_string(OP_CODES op_code)
-{
-    switch (op_code)
-    {
-    case OK:
-        return "OK";
-    case MASTER_HANDSHAKE:
-        return "MASTER_HANDSHAKE";
-    case STORAGE_HANDSHAKE:
-        return "STORAGE_HANDSHAKE";
-    case ERROR_OP:
-        return "ERROR_OP";
-    default:
-        log_error(logger, "[op_code_to_string] Código de operación desconocido: %d", op_code);
-        return "UNKNOWN";
-    }
-}
 
 void loggear_mensaje_recibido(OP_CODES op_code)
 {
