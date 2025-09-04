@@ -11,6 +11,26 @@ int socketMaster = -1;
 void iniciarConexiones()
 {
     socketMaster = connectToServer(query_config->ip_master, query_config->puerto_master);
+
+    char* query_id = "QUERY";
+    t_packet* packet = create_packet(MASTER_HANDSHAKE, strlen(query_id) + 1, query_id, NULL);
+    send_packet(socketMaster, packet);
+    destroy_packet(packet);
+
+    t_packet* respuesta = malloc(sizeof(t_packet));
+    if (recv_packet(socketMaster, respuesta)) {
+        if (respuesta->op_code == OK) {
+            log_debug(logger, "Handshake con MASTER exitoso");
+        } else {
+            log_error(logger, "Error en el handshake con MASTER: código de operación %d", respuesta->op_code);
+        }
+        free(respuesta->payload);
+        free(respuesta);
+    } else {
+        log_error(logger, "Error al recibir respuesta del handshake con MASTER");
+        free(respuesta);
+        return;
+    }
 }
 
 /**

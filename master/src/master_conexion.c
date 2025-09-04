@@ -35,7 +35,18 @@ void procesar_conexion(void *void_args)
         {
         case MASTER_HANDSHAKE:
         {
-            log_debug(logger, "Handshake recibido");
+            char* id = strdup((char*)packet->payload);
+            log_debug(logger, "HANDSHAKE '%s' conectando en socket: %d", id, cliente_socket);
+            free(id);
+
+            // Enviar ACK de registro de IO antes de ejecutar la IO pendiente
+            t_packet* ack_packet = malloc(sizeof(t_packet));
+            ack_packet->op_code = OK;
+            ack_packet->payload_size = 0;
+            ack_packet->payload = NULL;
+            send_packet(cliente_socket, ack_packet);
+            free(ack_packet->payload);
+            free(ack_packet);
             break;
         }
         // Errores

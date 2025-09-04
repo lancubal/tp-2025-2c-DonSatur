@@ -44,6 +44,35 @@ void deserialize_packet(char *buffer, size_t size, t_packet *packet)
     memcpy(packet->payload, buffer + sizeof(OP_CODES) + sizeof(size_t), packet->payload_size);
 }
 
+// Create a packet
+t_packet* create_packet(OP_CODES op_code, size_t payload_size, void* data, serializer serializer_func) {
+    // Asignar memoria para el paquete
+    t_packet* packet = malloc(sizeof(t_packet));
+    if (packet == NULL) {
+        log_error(logger, "Error al asignar memoria para el paquete: %s", strerror(errno));
+        return NULL;
+    }
+
+    // Asignar memoria para el payload
+    packet->payload = malloc(payload_size);
+    if (packet->payload == NULL) {
+        log_error(logger, "Error al asignar memoria para el payload: %s", strerror(errno));
+        free(packet);
+        return NULL;
+    }
+
+    // Asignar los valores del paquete
+    packet->op_code = op_code;
+    packet->payload_size = payload_size;
+
+    // Serializar data
+    serializer_func != NULL ?
+        serializer_func(data, &packet->payload, &payload_size) :
+         data != NULL ? memcpy(packet->payload, data, payload_size) : NULL;
+
+    return packet;
+}
+
 // Destroy a packet
 bool destroy_packet(t_packet *packet)
 {
