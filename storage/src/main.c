@@ -1,6 +1,30 @@
-#include <utils/hello.h>
+#include "storage_config.h"
+#include "storage_conexion.h"
+#include <utils/config.h>
+#include <utils/logger.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <commons/collections/list.h>
 
-int main(int argc, char* argv[]) {
-    saludar("storage");
-    return 0;
+// Variables globales
+t_log *logger = NULL;
+storage_config_t *storage_config = NULL;
+
+int main(void)
+{
+    // Cargar la configuracion
+    storage_config = cargar_configuracion_storage("storage.config");
+
+    // Iniciar el logger
+    t_log_level log_level = log_level_from_string(storage_config->log_level);
+    logger = crear_logger_con_nivel(log_level);
+    log_debug(logger, "Iniciando módulo storage");
+    log_debug(logger, "Configuración storage cargada correctamente");
+
+    //iniciarConexiones();
+
+    //while(server_escuchar("Servidor Storage"));
+
+    log_debug(logger, "Finalizando módulo storage");
+    //fin_conexion();
 }
