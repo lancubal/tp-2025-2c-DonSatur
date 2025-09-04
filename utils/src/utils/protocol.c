@@ -1,0 +1,195 @@
+#include <commons/log.h>
+#include <errno.h>
+#include "protocol.h"
+
+void serialize_packet(void *data, char **buffer, size_t *size)
+{
+    t_packet *packet = (t_packet *)data; // Convertir el puntero genérico a un puntero de paquete
+
+    // Asignar memoria para el buffer
+    *size = sizeof(OP_CODES) + sizeof(size_t) + packet->payload_size;
+
+    *buffer = malloc(*size);
+    if (*buffer == NULL)
+    {
+        log_error(logger, "Error al asignar memoria para el buffer: %s", strerror(errno));
+        return;
+    }
+
+    // Copiar los datos del paquete en el buffer
+    size_t offset = 0;                                   // Desplazamiento en el buffer
+    memcpy(*buffer, &packet->op_code, sizeof(OP_CODES)); // Copiar el código de operación
+    offset += sizeof(OP_CODES);
+    memcpy(*buffer + sizeof(OP_CODES), &packet->payload_size, sizeof(size_t)); // Copiar el tamaño del payload
+    offset += sizeof(size_t);
+    memcpy(*buffer + sizeof(OP_CODES) + sizeof(size_t), packet->payload, packet->payload_size); // Copiar el payload
+}
+
+void deserialize_packet(char *buffer, size_t size, t_packet *packet)
+{
+    // Copiar los datos del buffer en el paquete
+    size_t offset = 0;                                  // Desplazamiento en el buffer
+    memcpy(&packet->op_code, buffer, sizeof(OP_CODES)); // Copiar el código de operación
+    offset += sizeof(OP_CODES);
+    memcpy(&packet->payload_size, buffer + sizeof(OP_CODES), sizeof(size_t)); // Copiar el tamaño del payload
+    offset += sizeof(size_t);
+    // Asignar memoria para el payload
+    packet->payload = malloc(packet->payload_size);
+    if (packet->payload == NULL)
+    {
+        log_error(logger, "Error al asignar memoria para el payload: %s", strerror(errno));
+        return;
+    }
+    // Copiar los datos del buffer en el payload
+    memcpy(packet->payload, buffer + sizeof(OP_CODES) + sizeof(size_t), packet->payload_size);
+}
+
+// Destroy a packet
+bool destroy_packet(t_packet *packet)
+{
+    // Liberar la memoria del payload
+    free(packet->payload);
+    // Liberar la memoria del paquete
+    free(packet);
+    return true;
+}
+
+bool send_packet(int fd, t_packet *packet)
+{
+    log_debug(logger, "Enviando paquete: op_code=%s, payload_size=%zu", op_code_to_string(packet->op_code), packet->payload_size);
+    // Serializar el paquete
+    char *buffer;
+    size_t size;
+    serialize_packet(packet, &buffer, &size);
+
+    // Enviar el tamaño del paquete
+    if (send(fd, &size, sizeof(size_t), 0) < 0)
+    {
+        log_error(logger, "Error al enviar el paquete: %s", strerror(errno));
+        return false;
+    }
+
+    // Enviar el paquete
+    if (send(fd, buffer, size, 0) < 0)
+    {
+        log_error(logger, "Error al enviar el paquete: %s", strerror(errno));
+        return false;
+    }
+
+    // Liberar la memoria del buffer
+    free(buffer);
+
+    // Los datos se enviaron correctamente
+    return true;
+}
+
+bool recv_packet(int fd, t_packet *packet)
+{
+    // Inicializar packet para evitar garbage data
+    if (packet)
+    {
+        packet->op_code = -1;
+        packet->payload = NULL;
+        packet->payload_size = 0;
+    }
+
+    // Recibir el tamaño del paquete
+    size_t size;
+    ssize_t bytes_received = recv(fd, &size, sizeof(size_t), MSG_WAITALL);
+    if (bytes_received <= 0)
+    {
+        if (bytes_received == 0)
+        {
+            log_debug(logger, "Conexión cerrada por el peer");
+        }
+        else
+        {
+            log_error(logger, "Error al recibir el tamaño del paquete: %s", strerror(errno));
+        }
+        return false;
+    }
+
+    if (size > 10000 || size == 0)
+    {
+        log_error(logger, "Tamaño de paquete inválido: %zu", size);
+        return false;
+    }
+
+    // Asignar memoria para el buffer
+    char *buffer = malloc(size);
+    if (buffer == NULL)
+    {
+        log_error(logger, "Error al asignar memoria para el buffer: %s", strerror(errno));
+        return false;
+    }
+
+    // Recibir el paquete
+    bytes_received = recv(fd, buffer, size, MSG_WAITALL);
+    if (bytes_received <= 0)
+    {
+        if (bytes_received == 0)
+        {
+            log_warning(logger, "Conexión cerrada durante recepción del payload");
+        }
+        else
+        {
+            log_error(logger, "Error al recibir el paquete: %s", strerror(errno));
+        }
+        free(buffer);
+        return false;
+    }
+
+    // Deserializar el paquete
+    deserialize_packet(buffer, size, packet);
+
+    // Liberar la memoria del buffer
+    free(buffer);
+
+    // Los datos se recibieron correctamente
+    return true;
+}
+
+void loggear_paquete(t_packet *packet)
+{
+    if (packet == NULL)
+    {
+        log_error(logger, "El paquete es NULL");
+        return;
+    }
+
+    log_info(logger, "Paquete:");
+    log_info(logger, "  Código de operación: %d", packet->op_code);
+    log_info(logger, "  Tamaño del payload: %zu", packet->payload_size);
+    if (packet->payload != NULL)
+    {
+        log_info(logger, "  Payload: %.*s", (int)packet->payload_size, (char *)packet->payload);
+    }
+    else
+    {
+        log_info(logger, "  Payload: NULL");
+    }
+}
+
+// TODO: MOVER A CODIGOS.H
+// TODO: MOVER SERIALIZADORES A UN ARCHIVO APARTE JUNTO LAS ESTRUCTURAS
+
+const char *op_code_to_string(OP_CODES op_code)
+{
+    switch (op_code)
+    {
+    case OK:
+        return "OK";
+    case MASTER_HANDSHAKE:
+        return "MASTER_HANDSHAKE";
+    case ERROR_OP:
+        return "ERROR_OP";
+    default:
+        log_error(logger, "[op_code_to_string] Código de operación desconocido: %d", op_code);
+        return "UNKNOWN";
+    }
+}
+
+void loggear_mensaje_recibido(OP_CODES op_code)
+{
+    log_debug(logger, "Mensaje recibido: %s", op_code_to_string(op_code));
+}
