@@ -43,8 +43,10 @@ t_query_conectada* agregar_query_conectada(int socket_fd, char* archivo_query, i
 
     list_add(lista_querys_conectadas, nueva_query);
 
-    log_debug(logger, "Query agregada - ID: %d, Socket: %d, Archivo: %s, Prioridad: %d, Estado: READY",
-             nueva_query->query_id, socket_fd, archivo_query, prioridad);
+    // LOG OBLIGATORIO: Conexión de Query Control
+    int cantidad_querys = list_size(lista_querys_conectadas);
+    log_info(logger, "## Se conecta un Query Control para ejecutar la Query %s con prioridad %d - Id asignado: %d. Nivel multiprocesamiento %d",
+             archivo_query, prioridad, nueva_query->query_id, cantidad_querys);
 
     pthread_mutex_unlock(&mutex_lista_querys);
 
@@ -120,8 +122,10 @@ void agregar_worker_conectado(int socket_fd, char* worker_id) {
 
     list_add(lista_workers_conectados, nuevo_worker);
 
-    log_info(logger, "Worker agregado - Número: %d, Socket: %d, ID: %s, Disponible: SI",
-             nuevo_worker->worker_numero, socket_fd, worker_id);
+    // LOG OBLIGATORIO: Conexión de Worker
+    int cantidad_workers = list_size(lista_workers_conectados);
+    log_info(logger, "## Se conecta el Worker %s - Cantidad total de Workers: %d",
+             worker_id, cantidad_workers);
 
     pthread_mutex_unlock(&mutex_lista_workers);
 
@@ -198,8 +202,9 @@ void asignar_query_a_worker(t_query_conectada* query, t_worker_conectado* worker
 
     list_add(lista_asignaciones, nueva_asignacion);
 
-    log_info(logger, "Query %d asignada a Worker %d (%s) - Archivo: %s",
-             query->query_id, worker->worker_numero, worker->worker_id, query->archivo_query);
+    // LOG OBLIGATORIO: Envío de Query a Worker
+    log_info(logger, "## Se envía la Query %d al Worker %s",
+             query->query_id, worker->worker_id);
 
     pthread_mutex_unlock(&mutex_asignaciones);
 }
@@ -326,10 +331,20 @@ void notificar_error_query(int query_socket_fd, char* mensaje_error) {
 }
 
 void manejar_desconexion_worker(int worker_socket_fd) {
+    // Buscar el worker para obtener su información antes de removerlo
+    t_worker_conectado* worker = buscar_worker_por_socket(worker_socket_fd);
+    char* worker_id = NULL;
+    int query_id_afectada = -1;
+
+    if (worker != NULL) {
+        worker_id = string_duplicate(worker->worker_id);
+    }
+
     // Buscar si el worker tenía una asignación activa
     t_query_worker_asignacion* asignacion = buscar_asignacion_por_worker(worker_socket_fd);
 
     if (asignacion != NULL) {
+        query_id_afectada = asignacion->query_id;
         log_warning(logger, "Worker desconectado tenía Query %d en ejecución - notificando error",
                    asignacion->query_id);
 
@@ -350,34 +365,56 @@ void manejar_desconexion_worker(int worker_socket_fd) {
         remover_asignacion_por_query(asignacion->query_id);
     }
 
-    // Buscar y remover el worker de la lista
-    t_worker_conectado* worker = buscar_worker_por_socket(worker_socket_fd);
-    if (worker != NULL) {
-        log_info(logger, "Removiendo Worker desconectado - ID: %s, Número: %d",
-                 worker->worker_id, worker->worker_numero);
-    }
-
+    // Remover el worker de la lista y obtener cantidad actualizada
     remover_worker_conectado(worker_socket_fd);
+
+    // LOG OBLIGATORIO: Desconexión de Worker
+    pthread_mutex_lock(&mutex_lista_workers);
+    int cantidad_workers = list_size(lista_workers_conectados);
+    pthread_mutex_unlock(&mutex_lista_workers);
+
+    if (worker_id != NULL) {
+        if (query_id_afectada != -1) {
+            log_info(logger, "## Se desconecta el Worker %s - Se finaliza la Query %d - Cantidad total de Workers: %d",
+                     worker_id, query_id_afectada, cantidad_workers);
+        } else {
+            log_info(logger, "## Se desconecta el Worker %s - Cantidad total de Workers: %d",
+                     worker_id, cantidad_workers);
+        }
+        free(worker_id);
+    }
 }
 void manejar_desconexion_cliente(int cliente_socket) {
     // Verificar si es una Query Control que se desconecta
     t_query_conectada* query = buscar_query_por_socket(cliente_socket);
 
     if (query != NULL) {
-        log_info(logger, "Query Control desconectada - Query ID: %d, Estado actual: %s",
+        // Guardar información antes de procesar cancelación
+        int query_id = query->query_id;
+        int prioridad = query->prioridad;
+
+        log_debug(logger, "Query Control desconectada - Query ID: %d, Estado actual: %s",
                  query->query_id,
                  query->estado == QUERY_READY ? "READY" :
                  query->estado == QUERY_EXEC ? "EXEC" : "EXIT");
 
         manejar_cancelacion_query(query);
         remover_query_conectada(cliente_socket);
+
+        // LOG OBLIGATORIO: Desconexión de Query Control
+        pthread_mutex_lock(&mutex_lista_querys);
+        int cantidad_querys = list_size(lista_querys_conectadas);
+        pthread_mutex_unlock(&mutex_lista_querys);
+
+        log_info(logger, "## Se desconecta un Query Control. Se finaliza la Query %d con prioridad %d. Nivel multiprocesamiento %d",
+                 query_id, prioridad, cantidad_querys);
         return;
     }
 
     // Verificar si es un Worker que se desconecta
     t_worker_conectado* worker = buscar_worker_por_socket(cliente_socket);
     if (worker != NULL) {
-        log_info(logger, "Worker desconectado - Worker ID: %s, Número: %d",
+        log_debug(logger, "Worker desconectado - Worker ID: %s, Número: %d",
                  worker->worker_id, worker->worker_numero);
 
         // Usar la función específica para manejar desconexión de workers
@@ -576,11 +613,22 @@ void procesar_conexion(void *void_args)
             t_query_result* worker_result = malloc(sizeof(t_query_result));
             deserialize_query_result((char*)packet->payload, packet->payload_size, worker_result);
 
-            log_info(logger, "Worker envió resultado - File: %s, Tag: %s, Datos: %.50s%s",
+            log_debug(logger, "Worker envió resultado - File: %s, Tag: %s, Datos: %.50s%s",
                      worker_result->file_name,
                      worker_result->tag,
                      worker_result->datos,
                      strlen(worker_result->datos) > 50 ? "..." : "");
+
+            // Buscar información para el log obligatorio
+            t_query_worker_asignacion* asignacion = buscar_asignacion_por_worker(cliente_socket);
+            if (asignacion != NULL) {
+                t_worker_conectado* worker = buscar_worker_por_socket(cliente_socket);
+                if (worker != NULL) {
+                    // LOG OBLIGATORIO: Envío de lectura de Query a Query Control
+                    log_info(logger, "## Se envía un mensaje de lectura de la Query %d en el Worker %s al Query Control",
+                             asignacion->query_id, worker->worker_id);
+                }
+            }
 
             // Crear un paquete QUERY_RESULT para reenviar a la query
             // (contiene la estructura t_query_result completa: file_name, tag, datos)
@@ -646,6 +694,15 @@ void procesar_conexion(void *void_args)
             // Remover la asignación y cambiar estados
             t_query_worker_asignacion* asignacion = buscar_asignacion_por_worker(cliente_socket);
             if (asignacion != NULL) {
+                // Buscar el worker para obtener su ID
+                t_worker_conectado* worker = buscar_worker_por_socket(cliente_socket);
+
+                // LOG OBLIGATORIO: Finalización de Query en Worker
+                if (worker != NULL) {
+                    log_info(logger, "## Se terminó la Query %d en el Worker %s",
+                             asignacion->query_id, worker->worker_id);
+                }
+
                 // Buscar la query para cambiar su estado a EXIT
                 t_query_conectada* query = buscar_query_por_socket(asignacion->query_socket_fd);
                 if (query != NULL) {

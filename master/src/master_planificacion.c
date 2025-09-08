@@ -103,6 +103,34 @@ void* hilo_planificacion(void* arg) {
                 // Desalojar la query de menor prioridad que está ejecutando
                 t_query_conectada* query_a_desalojar = obtener_query_menor_prioridad_ejecutando();
                 if (query_a_desalojar != NULL) {
+                    // Obtener información del worker antes del desalojo para el log
+                    char* worker_id = NULL;
+                    pthread_mutex_lock(&mutex_asignaciones);
+                    for (int i = 0; i < list_size(lista_asignaciones); i++) {
+                        t_query_worker_asignacion* asignacion = list_get(lista_asignaciones, i);
+                        if (asignacion->query_id == query_a_desalojar->query_id) {
+                            pthread_mutex_lock(&mutex_lista_workers);
+                            for (int j = 0; j < list_size(lista_workers_conectados); j++) {
+                                t_worker_conectado* worker = list_get(lista_workers_conectados, j);
+                                if (worker->socket_fd == asignacion->worker_socket_fd) {
+                                    worker_id = string_duplicate(worker->worker_id);
+                                    break;
+                                }
+                            }
+                            pthread_mutex_unlock(&mutex_lista_workers);
+                            break;
+                        }
+                    }
+                    pthread_mutex_unlock(&mutex_asignaciones);
+
+                    // LOG OBLIGATORIO: Desalojo de Query en Worker por Prioridad
+                    if (worker_id != NULL) {
+                        log_info(logger, "## Se desaloja la Query %d (%d) y comienza a ejecutar la Query %d (%d) en el Worker %s",
+                                 query_a_desalojar->query_id, query_a_desalojar->prioridad,
+                                 query->query_id, query->prioridad, worker_id);
+                        free(worker_id);
+                    }
+
                     desalojar_query(query_a_desalojar);
                     // Ahora hay un worker disponible para la nueva query
                 } else {
@@ -312,7 +340,7 @@ t_query_conectada* obtener_query_menor_prioridad_ejecutando() {
 }
 
 void desalojar_query(t_query_conectada* query_a_desalojar) {
-    log_info(logger, "Desalojando Query %d (prioridad %d) para liberar Worker",
+    log_debug(logger, "Desalojando Query %d (prioridad %d) para liberar Worker",
              query_a_desalojar->query_id, query_a_desalojar->prioridad);
 
     // TODO: Implementar comunicación con worker para obtener PC
@@ -378,13 +406,15 @@ void aplicar_aging() {
             // Aplicar aging si ha pasado suficiente tiempo
             // Cada segundo reduce la prioridad en 1
             if (tiempo_en_ready >= 1) {
+                int prioridad_anterior = query->prioridad;
                 int nueva_prioridad = query->prioridad - 1;
                 if (nueva_prioridad >= 0) {
                     query->prioridad = nueva_prioridad;
                     queries_envejecidas++;
 
-                    log_debug(logger, "AGING: Query %d envejecida, nueva prioridad: %d",
-                             query->query_id, query->prioridad);
+                    // LOG OBLIGATORIO: Cambio de prioridad de Query
+                    log_info(logger, "##%d Cambio de prioridad: %d - %d",
+                             query->query_id, prioridad_anterior, nueva_prioridad);
                 }
             }
         }
