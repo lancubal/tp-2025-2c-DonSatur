@@ -1,4 +1,5 @@
 #include "master_conexion.h"
+#include "master_planificacion.h"
 
 typedef struct
 {
@@ -18,26 +19,39 @@ t_list* lista_workers_conectados = NULL;
 pthread_mutex_t mutex_lista_workers = PTHREAD_MUTEX_INITIALIZER;
 int next_worker_numero = 1;
 
+// Variables globales para manejar las asignaciones query-worker
+t_list* lista_asignaciones = NULL;
+pthread_mutex_t mutex_asignaciones = PTHREAD_MUTEX_INITIALIZER;
+
 // Funciones para manejar la lista de querys
 void inicializar_lista_querys() {
     lista_querys_conectadas = list_create();
 }
 
-void agregar_query_conectada(int socket_fd, char* archivo_query, int prioridad) {
+t_query_conectada* agregar_query_conectada(int socket_fd, char* archivo_query, int prioridad) {
     pthread_mutex_lock(&mutex_lista_querys);
 
     t_query_conectada* nueva_query = malloc(sizeof(t_query_conectada));
     nueva_query->socket_fd = socket_fd;
     nueva_query->archivo_query = string_duplicate(archivo_query);
     nueva_query->prioridad = prioridad;
+    nueva_query->prioridad_inicial = prioridad;  // Guardar prioridad original para aging
     nueva_query->query_id = next_query_id++;
+    nueva_query->estado = QUERY_READY;  // Estado inicial
+    nueva_query->program_counter = 0;   // PC inicial
+    nueva_query->tiempo_llegada_ready = time(NULL);  // Tiempo inicial para aging
 
     list_add(lista_querys_conectadas, nueva_query);
 
-    log_debug(logger, "Query agregada - ID: %d, Socket: %d, Archivo: %s, Prioridad: %d",
+    log_debug(logger, "Query agregada - ID: %d, Socket: %d, Archivo: %s, Prioridad: %d, Estado: READY",
              nueva_query->query_id, socket_fd, archivo_query, prioridad);
 
     pthread_mutex_unlock(&mutex_lista_querys);
+
+    // Notificar al planificador que hay una nueva query pendiente
+    sem_post(&sem_queries_pendientes);
+
+    return nueva_query;
 }
 
 void remover_query_conectada(int socket_fd) {
@@ -102,13 +116,19 @@ void agregar_worker_conectado(int socket_fd, char* worker_id) {
     nuevo_worker->socket_fd = socket_fd;
     nuevo_worker->worker_id = string_duplicate(worker_id);
     nuevo_worker->worker_numero = next_worker_numero++;
+    nuevo_worker->disponible = true;  // Worker disponible al conectarse
 
     list_add(lista_workers_conectados, nuevo_worker);
 
-    log_debug(logger, "Worker agregado - Número: %d, Socket: %d, ID: %s",
+    log_info(logger, "Worker agregado - Número: %d, Socket: %d, ID: %s, Disponible: SI",
              nuevo_worker->worker_numero, socket_fd, worker_id);
 
     pthread_mutex_unlock(&mutex_lista_workers);
+
+    // Notificar al planificador que hay un worker disponible
+    // Esto disparará la planificación de queries pendientes
+    log_debug(logger, "Notificando al planificador sobre nuevo worker disponible");
+    sem_post(&sem_workers_disponibles);
 }
 
 void remover_worker_conectado(int socket_fd) {
@@ -161,10 +181,321 @@ void liberar_lista_workers() {
     pthread_mutex_unlock(&mutex_lista_workers);
 }
 
+// Funciones para manejar asignaciones query-worker
+void inicializar_asignaciones() {
+    lista_asignaciones = list_create();
+}
+
+void asignar_query_a_worker(t_query_conectada* query, t_worker_conectado* worker) {
+    pthread_mutex_lock(&mutex_asignaciones);
+
+    t_query_worker_asignacion* nueva_asignacion = malloc(sizeof(t_query_worker_asignacion));
+    nueva_asignacion->query_id = query->query_id;
+    nueva_asignacion->worker_numero = worker->worker_numero;
+    nueva_asignacion->query_socket_fd = query->socket_fd;
+    nueva_asignacion->worker_socket_fd = worker->socket_fd;
+    nueva_asignacion->archivo_query = string_duplicate(query->archivo_query);
+
+    list_add(lista_asignaciones, nueva_asignacion);
+
+    log_info(logger, "Query %d asignada a Worker %d (%s) - Archivo: %s",
+             query->query_id, worker->worker_numero, worker->worker_id, query->archivo_query);
+
+    pthread_mutex_unlock(&mutex_asignaciones);
+}
+
+void remover_asignacion_por_query(int query_id) {
+    pthread_mutex_lock(&mutex_asignaciones);
+
+    bool _es_asignacion_query(void* elemento) {
+        t_query_worker_asignacion* asignacion = (t_query_worker_asignacion*)elemento;
+        return asignacion->query_id == query_id;
+    }
+
+    void _liberar_asignacion(void* elemento) {
+        t_query_worker_asignacion* asignacion = (t_query_worker_asignacion*)elemento;
+        log_info(logger, "Removiendo asignación: Query %d - Worker %d",
+                 asignacion->query_id, asignacion->worker_numero);
+        free(asignacion->archivo_query);
+        free(asignacion);
+    }
+
+    list_remove_and_destroy_by_condition(lista_asignaciones, _es_asignacion_query, _liberar_asignacion);
+
+    pthread_mutex_unlock(&mutex_asignaciones);
+}
+
+void remover_asignacion_por_worker(int worker_numero) {
+    pthread_mutex_lock(&mutex_asignaciones);
+
+    bool _es_asignacion_worker(void* elemento) {
+        t_query_worker_asignacion* asignacion = (t_query_worker_asignacion*)elemento;
+        return asignacion->worker_numero == worker_numero;
+    }
+
+    void _liberar_asignacion(void* elemento) {
+        t_query_worker_asignacion* asignacion = (t_query_worker_asignacion*)elemento;
+        log_info(logger, "Removiendo asignación por worker: Query %d - Worker %d",
+                 asignacion->query_id, asignacion->worker_numero);
+        free(asignacion->archivo_query);
+        free(asignacion);
+    }
+
+    list_remove_and_destroy_by_condition(lista_asignaciones, _es_asignacion_worker, _liberar_asignacion);
+
+    pthread_mutex_unlock(&mutex_asignaciones);
+}
+
+t_query_worker_asignacion* buscar_asignacion_por_worker(int worker_socket_fd) {
+    pthread_mutex_lock(&mutex_asignaciones);
+
+    bool _es_asignacion_worker(void* elemento) {
+        t_query_worker_asignacion* asignacion = (t_query_worker_asignacion*)elemento;
+        return asignacion->worker_socket_fd == worker_socket_fd;
+    }
+
+    t_query_worker_asignacion* asignacion_encontrada = list_find(lista_asignaciones, _es_asignacion_worker);
+
+    pthread_mutex_unlock(&mutex_asignaciones);
+    return asignacion_encontrada;
+}
+
+t_query_worker_asignacion* buscar_asignacion_por_query(int query_socket_fd) {
+    pthread_mutex_lock(&mutex_asignaciones);
+
+    bool _es_asignacion_query(void* elemento) {
+        t_query_worker_asignacion* asignacion = (t_query_worker_asignacion*)elemento;
+        return asignacion->query_socket_fd == query_socket_fd;
+    }
+
+    t_query_worker_asignacion* asignacion_encontrada = list_find(lista_asignaciones, _es_asignacion_query);
+
+    pthread_mutex_unlock(&mutex_asignaciones);
+    return asignacion_encontrada;
+}
+
+void liberar_asignaciones() {
+    pthread_mutex_lock(&mutex_asignaciones);
+
+    void _liberar_asignacion(void* elemento) {
+        t_query_worker_asignacion* asignacion = (t_query_worker_asignacion*)elemento;
+        free(asignacion->archivo_query);
+        free(asignacion);
+    }
+
+    list_destroy_and_destroy_elements(lista_asignaciones, _liberar_asignacion);
+    lista_asignaciones = NULL;
+
+    pthread_mutex_unlock(&mutex_asignaciones);
+}
+
+// Funciones para gestión de queries y reenvío de mensajes
+void notificar_error_query(int query_socket_fd, char* mensaje_error) {
+    log_info(logger, "Notificando error a Query (socket %d): %s", query_socket_fd, mensaje_error);
+
+    // Crear estructura de error para enviar a la query
+    t_query_result* error_result = malloc(sizeof(t_query_result));
+    error_result->file_name = string_duplicate("ERROR");
+    error_result->tag = string_duplicate("WORKER_DISCONNECTED");
+    error_result->datos = string_duplicate(mensaje_error);
+
+    // Serializar el resultado de error
+    char* serialized_error;
+    size_t serialized_size;
+    serialize_query_result(error_result, &serialized_error, &serialized_size);
+
+    // Crear paquete de error
+    t_packet* error_packet = malloc(sizeof(t_packet));
+    error_packet->op_code = QUERY_ERROR;
+    error_packet->payload_size = serialized_size;
+    error_packet->payload = serialized_error;
+
+    if (send_packet(query_socket_fd, error_packet)) {
+        log_debug(logger, "Notificación de error enviada exitosamente a Query");
+    } else {
+        log_error(logger, "Error al enviar notificación de error a Query");
+    }
+
+    // Liberar recursos
+    free(error_result->file_name);
+    free(error_result->tag);
+    free(error_result->datos);
+    free(error_result);
+    free(error_packet);
+    // serialized_error se libera con el packet
+}
+
+void manejar_desconexion_worker(int worker_socket_fd) {
+    // Buscar si el worker tenía una asignación activa
+    t_query_worker_asignacion* asignacion = buscar_asignacion_por_worker(worker_socket_fd);
+
+    if (asignacion != NULL) {
+        log_warning(logger, "Worker desconectado tenía Query %d en ejecución - notificando error",
+                   asignacion->query_id);
+
+        // Buscar la query afectada
+        t_query_conectada* query_afectada = buscar_query_por_socket(asignacion->query_socket_fd);
+        if (query_afectada != NULL) {
+            // Cambiar estado de la query a EXIT
+            cambiar_estado_query(query_afectada, QUERY_EXIT);
+
+            // Notificar error al Query Control
+            char mensaje_error[256];
+            snprintf(mensaje_error, sizeof(mensaje_error),
+                    "Worker desconectado durante ejecución de Query %d", query_afectada->query_id);
+            notificar_error_query(asignacion->query_socket_fd, mensaje_error);
+        }
+
+        // Remover la asignación
+        remover_asignacion_por_query(asignacion->query_id);
+    }
+
+    // Buscar y remover el worker de la lista
+    t_worker_conectado* worker = buscar_worker_por_socket(worker_socket_fd);
+    if (worker != NULL) {
+        log_info(logger, "Removiendo Worker desconectado - ID: %s, Número: %d",
+                 worker->worker_id, worker->worker_numero);
+    }
+
+    remover_worker_conectado(worker_socket_fd);
+}
+void manejar_desconexion_cliente(int cliente_socket) {
+    // Verificar si es una Query Control que se desconecta
+    t_query_conectada* query = buscar_query_por_socket(cliente_socket);
+
+    if (query != NULL) {
+        log_info(logger, "Query Control desconectada - Query ID: %d, Estado actual: %s",
+                 query->query_id,
+                 query->estado == QUERY_READY ? "READY" :
+                 query->estado == QUERY_EXEC ? "EXEC" : "EXIT");
+
+        manejar_cancelacion_query(query);
+        remover_query_conectada(cliente_socket);
+        return;
+    }
+
+    // Verificar si es un Worker que se desconecta
+    t_worker_conectado* worker = buscar_worker_por_socket(cliente_socket);
+    if (worker != NULL) {
+        log_info(logger, "Worker desconectado - Worker ID: %s, Número: %d",
+                 worker->worker_id, worker->worker_numero);
+
+        // Usar la función específica para manejar desconexión de workers
+        manejar_desconexion_worker(cliente_socket);
+        return;
+    }
+
+    log_debug(logger, "Cliente desconocido desconectado del socket %d", cliente_socket);
+}
+
+void manejar_cancelacion_query(t_query_conectada* query) {
+    switch (query->estado) {
+        case QUERY_READY:
+            log_info(logger, "Cancelando Query %d en estado READY - cambio directo a EXIT", query->query_id);
+            cambiar_estado_query(query, QUERY_EXIT);
+            break;
+
+        case QUERY_EXEC:
+            log_info(logger, "Cancelando Query %d en estado EXEC - notificando desalojo al Worker", query->query_id);
+
+            // Buscar la asignación para encontrar el worker
+            t_query_worker_asignacion* asignacion = buscar_asignacion_por_query(query->socket_fd);
+            if (asignacion != NULL) {
+                // Notificar al worker que debe desalojar la query
+                notificar_desalojo_worker(asignacion->worker_socket_fd, query);
+
+                // Cambiar estado a EXIT
+                cambiar_estado_query(query, QUERY_EXIT);
+
+                // Marcar worker como disponible
+                marcar_worker_disponible(asignacion->worker_socket_fd);
+
+                // Remover asignación
+                remover_asignacion_por_query(query->query_id);
+            } else {
+                log_warning(logger, "No se encontró asignación para Query %d en estado EXEC", query->query_id);
+                cambiar_estado_query(query, QUERY_EXIT);
+            }
+            break;
+
+        case QUERY_EXIT:
+            log_debug(logger, "Query %d ya estaba en estado EXIT", query->query_id);
+            break;
+    }
+}
+
+void notificar_desalojo_worker(int worker_socket_fd, t_query_conectada* query) {
+    log_info(logger, "Notificando desalojo de Query %d al Worker (socket %d)",
+             query->query_id, worker_socket_fd);
+
+    // TODO: Implementar protocolo específico para notificar desalojo
+    // Por ahora, enviamos un mensaje de cancelación
+
+    t_packet* desalojo_packet = malloc(sizeof(t_packet));
+    desalojo_packet->op_code = WORKER_CANCEL; // Asumiendo que existe este código
+    desalojo_packet->payload_size = sizeof(int);
+    desalojo_packet->payload = malloc(sizeof(int));
+    memcpy(desalojo_packet->payload, &(query->query_id), sizeof(int));
+
+    if (send_packet(worker_socket_fd, desalojo_packet)) {
+        log_debug(logger, "Notificación de desalojo enviada exitosamente al Worker");
+    } else {
+        log_error(logger, "Error al enviar notificación de desalojo al Worker");
+    }
+
+    free(desalojo_packet->payload);
+    free(desalojo_packet);
+}
+
+void procesar_query_y_asignar_worker(t_query_conectada* query) {
+    // Buscar un worker disponible (algoritmo simple: primer worker disponible)
+    pthread_mutex_lock(&mutex_lista_workers);
+
+    if (list_is_empty(lista_workers_conectados)) {
+        log_warning(logger, "No hay workers disponibles para procesar query %d", query->query_id);
+        pthread_mutex_unlock(&mutex_lista_workers);
+        return;
+    }
+
+    // Por ahora, asignar al primer worker disponible
+    // TODO: Implementar algoritmo de planificación según ALGORITMO_PLANIFICACION
+    t_worker_conectado* worker = list_get(lista_workers_conectados, 0);
+    pthread_mutex_unlock(&mutex_lista_workers);
+
+    // Crear la asignación
+    asignar_query_a_worker(query, worker);
+
+    // Enviar la query al worker (implementar según protocolo específico)
+    // TODO: Implementar envío de query al worker
+    log_info(logger, "Query %d enviada a Worker %d para procesamiento", query->query_id, worker->worker_numero);
+}
+
+void reenviar_mensaje_a_query(int worker_socket_fd, t_packet* mensaje) {
+    // Buscar la asignación para este worker
+    t_query_worker_asignacion* asignacion = buscar_asignacion_por_worker(worker_socket_fd);
+
+    if (asignacion == NULL) {
+        log_warning(logger, "No se encontró asignación para worker con socket %d", worker_socket_fd);
+        return;
+    }
+
+    log_debug(logger, "Reenviando mensaje de Worker %d a Query %d",
+              asignacion->worker_numero, asignacion->query_id);
+
+    // Reenviar el mensaje a la query correspondiente
+    if (send_packet(asignacion->query_socket_fd, mensaje)) {
+        log_debug(logger, "Mensaje reenviado exitosamente a Query %d", asignacion->query_id);
+    } else {
+        log_error(logger, "Error al reenviar mensaje a Query %d", asignacion->query_id);
+    }
+}
+
 void iniciarConexiones()
 {
     inicializar_lista_querys();
     inicializar_lista_workers();
+    inicializar_asignaciones();
+    inicializar_planificador();  // Inicializar el sistema de planificación
     masterSocket = iniciarServerProceso(master_config->puerto_escucha, "Master");
 }
 
@@ -191,10 +522,13 @@ void procesar_conexion(void *void_args)
         case WORKER_HANDSHAKE:
         {
             char* id = strdup((char*)packet->payload);
-            log_debug(logger, "WORKER HANDSHAKE '%s' conectando en socket: %d", id, cliente_socket);
+            log_info(logger, "WORKER HANDSHAKE '%s' conectando en socket: %d", id, cliente_socket);
 
             // Agregar el worker a la lista de workers conectados
+            // Esto automáticamente notificará al planificador para replanificar queries pendientes
             agregar_worker_conectado(cliente_socket, id);
+
+            log_info(logger, "Worker '%s' conectado exitosamente - el planificador replanificará queries pendientes", id);
 
             free(id);
 
@@ -214,8 +548,12 @@ void procesar_conexion(void *void_args)
             deserialize_query_info((char*)packet->payload, packet->payload_size, query_info);
             log_debug(logger, "QUERY '%s' con prioridad %d conectando en socket: %d", query_info->archivo_query, query_info->prioridad, cliente_socket);
 
-            // Agregar la query a la lista de querys conectadas
-            agregar_query_conectada(cliente_socket, query_info->archivo_query, query_info->prioridad);
+            // Agregar la query a la lista (automáticamente notifica al planificador)
+            t_query_conectada* nueva_query = agregar_query_conectada(cliente_socket, query_info->archivo_query, query_info->prioridad);
+
+            if (nueva_query != NULL) {
+                log_info(logger, "Query %d registrada en estado READY - será planificada automáticamente", nueva_query->query_id);
+            }
 
             free(query_info->archivo_query);
             free(query_info);
@@ -230,17 +568,107 @@ void procesar_conexion(void *void_args)
             free(ack_packet);
             break;
         }
+        case WORKER_RESULT:
+        {
+            log_debug(logger, "Resultado de worker recibido en socket: %d", cliente_socket);
+
+            // Deserializar el resultado del worker
+            t_query_result* worker_result = malloc(sizeof(t_query_result));
+            deserialize_query_result((char*)packet->payload, packet->payload_size, worker_result);
+
+            log_info(logger, "Worker envió resultado - File: %s, Tag: %s, Datos: %.50s%s",
+                     worker_result->file_name,
+                     worker_result->tag,
+                     worker_result->datos,
+                     strlen(worker_result->datos) > 50 ? "..." : "");
+
+            // Crear un paquete QUERY_RESULT para reenviar a la query
+            // (contiene la estructura t_query_result completa: file_name, tag, datos)
+            t_packet* query_packet = malloc(sizeof(t_packet));
+            query_packet->op_code = QUERY_RESULT;
+            query_packet->payload_size = packet->payload_size;
+            if (packet->payload_size > 0) {
+                query_packet->payload = malloc(packet->payload_size);
+                memcpy(query_packet->payload, packet->payload, packet->payload_size);
+            } else {
+                query_packet->payload = NULL;
+            }
+
+            // Reenviar mensaje a la query correspondiente
+            reenviar_mensaje_a_query(cliente_socket, query_packet);
+
+            // Liberar recursos
+            free(worker_result->file_name);
+            free(worker_result->tag);
+            free(worker_result->datos);
+            free(worker_result);
+            free(query_packet->payload);
+            free(query_packet);
+            break;
+        }
+        case WORKER_FINISHED:
+        {
+            log_debug(logger, "Worker terminó procesamiento en socket: %d", cliente_socket);
+
+            // Deserializar el resultado final del worker
+            t_query_result* worker_result = malloc(sizeof(t_query_result));
+            deserialize_query_result((char*)packet->payload, packet->payload_size, worker_result);
+
+            log_info(logger, "Worker terminó - File: %s, Tag: %s, Datos finales: %.50s%s",
+                     worker_result->file_name,
+                     worker_result->tag,
+                     worker_result->datos,
+                     strlen(worker_result->datos) > 50 ? "..." : "");
+
+            // Crear un paquete QUERY_FINISHED para reenviar a la query
+            // (contiene la estructura t_query_result completa: file_name, tag, datos)
+            t_packet* query_packet = malloc(sizeof(t_packet));
+            query_packet->op_code = QUERY_FINISHED;
+            query_packet->payload_size = packet->payload_size;
+            if (packet->payload_size > 0) {
+                query_packet->payload = malloc(packet->payload_size);
+                memcpy(query_packet->payload, packet->payload, packet->payload_size);
+            } else {
+                query_packet->payload = NULL;
+            }
+
+            // Reenviar mensaje a la query correspondiente
+            reenviar_mensaje_a_query(cliente_socket, query_packet);
+
+            // Liberar recursos
+            free(worker_result->file_name);
+            free(worker_result->tag);
+            free(worker_result->datos);
+            free(worker_result);
+            free(query_packet->payload);
+            free(query_packet);
+
+            // Remover la asignación y cambiar estados
+            t_query_worker_asignacion* asignacion = buscar_asignacion_por_worker(cliente_socket);
+            if (asignacion != NULL) {
+                // Buscar la query para cambiar su estado a EXIT
+                t_query_conectada* query = buscar_query_por_socket(asignacion->query_socket_fd);
+                if (query != NULL) {
+                    cambiar_estado_query(query, QUERY_EXIT);
+                }
+
+                // Marcar worker como disponible para nuevas asignaciones
+                marcar_worker_disponible(cliente_socket);
+
+                // Remover la asignación
+                remover_asignacion_por_query(asignacion->query_id);
+            }
+            break;
+        }
         // Errores
         case ERROR_OP:
             log_debug(logger, "Cliente desconectado de %s...", server_name);
-            remover_query_conectada(cliente_socket);
-            remover_worker_conectado(cliente_socket);
+            manejar_desconexion_cliente(cliente_socket);
             return;
         default:
             log_error(logger, "Algo anduvo mal en el server de %s", server_name);
             log_debug(logger, "Cop: %d", packet->op_code);
-            remover_query_conectada(cliente_socket);
-            remover_worker_conectado(cliente_socket);
+            manejar_desconexion_cliente(cliente_socket);
             return;
         }
 
@@ -250,8 +678,7 @@ void procesar_conexion(void *void_args)
     }
 
     log_debug(logger, "El cliente se desconecto de %s server", server_name);
-    remover_query_conectada(cliente_socket);
-    remover_worker_conectado(cliente_socket);
+    manejar_desconexion_cliente(cliente_socket);
 }
 
 /**
@@ -291,8 +718,10 @@ int server_escuchar(char *server_name)
  */
 void fin_conexion()
 {
+    finalizar_planificador();  // Finalizar planificador antes de liberar recursos
     liberar_lista_querys();
     liberar_lista_workers();
+    liberar_asignaciones();
     disconnectServer(masterSocket);
     log_debug(logger, "Terminado el Servidor Master");
     return;

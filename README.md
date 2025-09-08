@@ -48,7 +48,32 @@ codigos: Definen los codigos de operacion usados en las peticiones
 
 module_tads: Definen las estructuras que seran usadas por multiples modulos, entre ellas las estructuas usadas en las peticiones y sus funciones de serializacion necesarias para enviarlas en paquetes.
 
+## Planificacion modulo MASTER
+Query Control → QUERY_HANDSHAKE → Master
+                                    ↓
+                            Query en READY state
+                                    ↓
+                          sem_post(queries_pendientes)
+                                    ↓
+Hilo Planificador ← sem_wait(queries_pendientes)
+                                    ↓
+                          sem_wait(workers_disponibles)
+                                    ↓
+                     Asignar Query → Worker (EXEC state)
+                                    ↓
+Worker procesa y envía WORKER_FINISHED
+                                    ↓
+                    Query → EXIT + Worker disponible
+                                    ↓
+                      sem_post(workers_disponibles)
 
+### Prioridades con desalojo y aging
+1. Query llega → se coloca en READY con tiempo actual
+2. Planificador evalúa:
+   - ¿Hay workers disponibles? → Asignar directamente
+   - ¿Query tiene mayor prioridad que alguna ejecutando? → Desalojar
+3. Aging corre en paralelo reduciendo prioridades cada intervalo
+4. Cuando worker termina → Query pasa a EXIT, worker queda disponible
 
 
 ## Checkpoint

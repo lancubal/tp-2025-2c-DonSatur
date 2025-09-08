@@ -19,6 +19,14 @@ const char *op_code_to_string(OP_CODES op_code)
         return "QUERY_RESULT";
     case QUERY_FINISHED:
         return "QUERY_FINISHED";
+    case QUERY_ERROR:
+        return "QUERY_ERROR";
+    case WORKER_RESULT:
+        return "WORKER_RESULT";
+    case WORKER_FINISHED:
+        return "WORKER_FINISHED";
+    case WORKER_CANCEL:
+        return "WORKER_CANCEL";
     case ERROR_OP:
         return "ERROR_OP";
     default:
