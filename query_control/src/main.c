@@ -35,17 +35,29 @@ int main(int argc, char *argv[])
 
     // Cargar la configuracion
     query_config = cargar_configuracion_query(archivo_config);
+    if (query_config == NULL) {
+        printf("Error: No se pudo cargar la configuración desde %s\n", archivo_config);
+        exit(EXIT_FAILURE);
+    }
 
     // Iniciar el logger
     t_log_level log_level = log_level_from_string(query_config->log_level);
     logger = crear_logger_con_nivel(log_level);
-    log_debug(logger, "Iniciando módulo query");
-    log_debug(logger, "Configuración query cargada correctamente");
+
+    log_info(logger, "=== INICIANDO QUERY CONTROL ===");
+    log_debug(logger, "Archivo de configuración: %s", archivo_config);
     log_debug(logger, "Archivo de query: %s", archivo_query);
     log_debug(logger, "Prioridad: %d", prioridad);
+    log_debug(logger, "Master: %s:%s", query_config->ip_master, query_config->puerto_master);
+    log_debug(logger, "Configuración Query Control cargada correctamente");
 
     iniciarConexiones();
 
-    log_debug(logger, "Finalizando módulo query");
+    log_info(logger, "=== FINALIZANDO QUERY CONTROL ===");
     fin_conexion();
+
+    // Liberar recursos
+    liberar_configuracion_query(query_config);
+
+    return 0;
 }
