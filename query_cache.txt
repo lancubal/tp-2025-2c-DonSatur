@@ -1,0 +1,7 @@
+CREATE cache:datos_frecuentes
+TRUNCATE cache:datos_frecuentes 1024
+WRITE cache:datos_frecuentes 0 cache_hit_ratio_85_percent_optimal
+READ cache:datos_frecuentes 0 64
+TAG cache:datos_frecuentes cache:metricas_rendimiento
+COMMIT cache:metricas_rendimiento
+END

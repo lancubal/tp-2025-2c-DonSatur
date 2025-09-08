@@ -37,6 +37,13 @@ make
 bin/query_control query.config unaQuery 0
 ```
 
+## Scripts utiles
+### Compilar todo
+./build.sh
+
+### Ejecutar el sistema
+./launch_all.sh
+
 ## Archivos importantes
 
 *_config: Se encargan de la carga de los archivos de configuracion de los modulos

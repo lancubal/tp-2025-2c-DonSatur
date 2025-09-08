@@ -1,0 +1,11 @@
+CREATE ventas:registro_diario
+TRUNCATE ventas:registro_diario 8192
+WRITE ventas:registro_diario 0 venta_001_cliente_123_total_15000
+WRITE ventas:registro_diario 100 venta_002_cliente_456_total_8500
+WRITE ventas:registro_diario 200 venta_003_cliente_789_total_32000
+READ ventas:registro_diario 0 300
+TAG ventas:registro_diario ventas:resumen_dia
+COMMIT ventas:resumen_dia
+FLUSH ventas:resumen_dia
+DELETE ventas:registro_diario
+END

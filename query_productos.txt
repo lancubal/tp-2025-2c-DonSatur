@@ -1,0 +1,10 @@
+CREATE productos:stock_inicial
+TRUNCATE productos:stock_inicial 4096
+WRITE productos:stock_inicial 0 laptop_dell_15_pulgadas_precio_50000
+WRITE productos:stock_inicial 64 mouse_logitech_precio_2500
+WRITE productos:stock_inicial 128 teclado_mecanico_precio_8000
+READ productos:stock_inicial 0 192
+TAG productos:stock_inicial productos:inventario_actual
+COMMIT productos:inventario_actual
+FLUSH productos:inventario_actual
+END

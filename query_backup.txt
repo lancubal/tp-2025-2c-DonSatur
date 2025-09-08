@@ -1,0 +1,9 @@
+CREATE backup:sistema_completo
+TRUNCATE backup:sistema_completo 4096
+WRITE backup:sistema_completo 0 backup_fecha_2025-09-08_version_1.0
+WRITE backup:sistema_completo 128 usuarios_exportados_productos_exportados
+READ backup:sistema_completo 0 256
+TAG backup:sistema_completo backup:respaldo_seguro
+COMMIT backup:respaldo_seguro
+FLUSH backup:respaldo_seguro
+END

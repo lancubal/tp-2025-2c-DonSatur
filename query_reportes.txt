@@ -1,0 +1,10 @@
+CREATE reportes:estadisticas_mensuales
+TRUNCATE reportes:estadisticas_mensuales 2048
+WRITE reportes:estadisticas_mensuales 0 mes_septiembre_ventas_total_150000
+WRITE reportes:estadisticas_mensuales 64 clientes_nuevos_45_clientes_activos_320
+READ reportes:estadisticas_mensuales 0 128
+TAG reportes:estadisticas_mensuales reportes:reporte_final
+COMMIT reportes:reporte_final
+FLUSH reportes:reporte_final
+DELETE reportes:estadisticas_mensuales
+END
