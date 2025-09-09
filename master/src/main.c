@@ -10,12 +10,19 @@
 t_log *logger = NULL;
 master_config_t *master_config = NULL;
 
-int main(void)
+int main(int argc, char* argv[])
 {
+    // Verificar parámetros
+    if (argc != 2) {
+        printf("Uso: %s <archivo_configuracion>\n", argv[0]);
+        printf("Ejemplo: %s master.config\n", argv[0]);
+        exit(EXIT_FAILURE);
+    }
+
     // Cargar la configuracion
-    master_config = cargar_configuracion_master("master.config");
+    master_config = cargar_configuracion_master(argv[1]);
     if (master_config == NULL) {
-        printf("Error: No se pudo cargar la configuración desde master.config\n");
+        printf("Error: No se pudo cargar la configuración desde %s\n", argv[1]);
         exit(EXIT_FAILURE);
     }
 
@@ -24,7 +31,7 @@ int main(void)
     logger = crear_logger_con_nivel(log_level);
 
     log_info(logger, "=== INICIANDO MASTER ===");
-    log_debug(logger, "Archivo de configuración: master.config");
+    log_debug(logger, "Archivo de configuración: %s", argv[1]);
     log_debug(logger, "Puerto de escucha: %s", master_config->puerto_escucha);
     log_debug(logger, "Algoritmo de planificación: %s", master_config->algoritmo_planificacion);
     log_debug(logger, "Tiempo aging: %d ms", master_config->tiempo_aging);

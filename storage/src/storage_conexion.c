@@ -49,6 +49,96 @@ void procesar_conexion(void *void_args)
             free(ack_packet);
             break;
         }
+        case STORAGE_CREATE:
+        {
+            log_debug(logger, "Recibido STORAGE_CREATE");
+            sleep(5); // Simular 5 segundos de procesamiento
+
+            // Respuesta mock exitosa
+            t_packet* response = create_packet(OK, 0, NULL, NULL);
+            send_packet(cliente_socket, response);
+            destroy_packet(response);
+            break;
+        }
+        case STORAGE_TRUNCATE:
+        {
+            log_debug(logger, "Recibido STORAGE_TRUNCATE");
+            sleep(5); // Simular 5 segundos de procesamiento
+
+            // Respuesta mock exitosa
+            t_packet* response = create_packet(OK, 0, NULL, NULL);
+            send_packet(cliente_socket, response);
+            destroy_packet(response);
+            break;
+        }
+        case STORAGE_WRITE:
+        {
+            log_debug(logger, "Recibido STORAGE_WRITE");
+            sleep(5); // Simular 5 segundos de procesamiento
+
+            // Respuesta mock exitosa
+            t_packet* response = create_packet(OK, 0, NULL, NULL);
+            send_packet(cliente_socket, response);
+            destroy_packet(response);
+            break;
+        }
+        case STORAGE_READ:
+        {
+            log_debug(logger, "Recibido STORAGE_READ");
+            sleep(5); // Simular 5 segundos de procesamiento
+
+            // Respuesta mock con datos
+            char* mock_data = "DATOS_MOCK_DEL_ARCHIVO";
+            size_t data_len = strlen(mock_data);
+            t_packet* response = create_packet(OK, data_len, mock_data, NULL);
+            send_packet(cliente_socket, response);
+            destroy_packet(response);
+            break;
+        }
+        case STORAGE_TAG:
+        {
+            log_debug(logger, "Recibido STORAGE_TAG");
+            sleep(5); // Simular 5 segundos de procesamiento
+
+            // Respuesta mock exitosa
+            t_packet* response = create_packet(OK, 0, NULL, NULL);
+            send_packet(cliente_socket, response);
+            destroy_packet(response);
+            break;
+        }
+        case STORAGE_COMMIT:
+        {
+            log_debug(logger, "Recibido STORAGE_COMMIT");
+            sleep(5); // Simular 5 segundos de procesamiento
+
+            // Respuesta mock exitosa
+            t_packet* response = create_packet(OK, 0, NULL, NULL);
+            send_packet(cliente_socket, response);
+            destroy_packet(response);
+            break;
+        }
+        case STORAGE_FLUSH:
+        {
+            log_debug(logger, "Recibido STORAGE_FLUSH");
+            sleep(5); // Simular 5 segundos de procesamiento
+
+            // Respuesta mock exitosa
+            t_packet* response = create_packet(OK, 0, NULL, NULL);
+            send_packet(cliente_socket, response);
+            destroy_packet(response);
+            break;
+        }
+        case STORAGE_DELETE:
+        {
+            log_debug(logger, "Recibido STORAGE_DELETE");
+            sleep(5); // Simular 5 segundos de procesamiento
+
+            // Respuesta mock exitosa
+            t_packet* response = create_packet(OK, 0, NULL, NULL);
+            send_packet(cliente_socket, response);
+            destroy_packet(response);
+            break;
+        }
         // Errores
         case ERROR_OP:
             log_debug(logger, "Cliente desconectado de %s...", server_name);

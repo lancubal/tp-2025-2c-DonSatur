@@ -6,15 +6,24 @@ typedef enum
     OK = 0,
     // STORAGE
     STORAGE_HANDSHAKE = 200,
+    STORAGE_CREATE = 201,       // Crear archivo
+    STORAGE_TRUNCATE = 202,     // Truncar archivo
+    STORAGE_READ = 203,         // Leer datos
+    STORAGE_WRITE = 204,        // Escribir datos
+    STORAGE_TAG = 205,          // Crear tag
+    STORAGE_COMMIT = 206,       // Commit archivo
+    STORAGE_FLUSH = 207,        // Flush archivo
+    STORAGE_DELETE = 208,       // Eliminar archivo
     // QUERY
     QUERY_HANDSHAKE = 300,      // Se conecta una Query al master
     QUERY_RESULT = 301,        // Resultado/información leída de la query
     QUERY_FINISHED = 302,      // Aviso de finalización de la query
     QUERY_ERROR = 303,         // Error en la ejecución de la query
     // WORKER MESSAGES
-    WORKER_RESULT = 350,       // Worker envía resultado al master
-    WORKER_FINISHED = 351,     // Worker indica que terminó la query
-    WORKER_CANCEL = 352,       // Master solicita al worker cancelar/desalojar query
+    WORKER_EXECUTE_QUERY = 350, // Master solicita al worker ejecutar una query
+    WORKER_RESULT = 351,       // Worker envía resultado al master
+    WORKER_FINISHED = 352,     // Worker indica que terminó la query
+    WORKER_CANCEL = 353,       // Master solicita al worker cancelar/desalojar query
     // WORKER
     WORKER_HANDSHAKE = 400, // Se conecta un Worker al master
     // ERRORES

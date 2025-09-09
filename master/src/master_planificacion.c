@@ -84,62 +84,16 @@ void* hilo_planificacion(void* arg) {
 
         if (!planificador_activo) break;
 
-        // Esperar que haya workers disponibles
-        sem_wait(&sem_workers_disponibles);
-
-        if (!planificador_activo) break;
-
         // Obtener la siguiente query en estado READY
         t_query_conectada* query = obtener_siguiente_query_ready();
         if (query == NULL) {
-            // No hay queries en READY, liberar el semáforo de worker
-            sem_post(&sem_workers_disponibles);
+            // No hay queries en READY, continuar
             continue;
         }
 
-        // Si usamos prioridades, verificar si necesitamos desalojar
-        if (string_equals_ignore_case(master_config->algoritmo_planificacion, "PRIORIDADES")) {
-            if (requiere_desalojo(query)) {
-                // Desalojar la query de menor prioridad que está ejecutando
-                t_query_conectada* query_a_desalojar = obtener_query_menor_prioridad_ejecutando();
-                if (query_a_desalojar != NULL) {
-                    // Obtener información del worker antes del desalojo para el log
-                    char* worker_id = NULL;
-                    pthread_mutex_lock(&mutex_asignaciones);
-                    for (int i = 0; i < list_size(lista_asignaciones); i++) {
-                        t_query_worker_asignacion* asignacion = list_get(lista_asignaciones, i);
-                        if (asignacion->query_id == query_a_desalojar->query_id) {
-                            pthread_mutex_lock(&mutex_lista_workers);
-                            for (int j = 0; j < list_size(lista_workers_conectados); j++) {
-                                t_worker_conectado* worker = list_get(lista_workers_conectados, j);
-                                if (worker->socket_fd == asignacion->worker_socket_fd) {
-                                    worker_id = string_duplicate(worker->worker_id);
-                                    break;
-                                }
-                            }
-                            pthread_mutex_unlock(&mutex_lista_workers);
-                            break;
-                        }
-                    }
-                    pthread_mutex_unlock(&mutex_asignaciones);
-
-                    // LOG OBLIGATORIO: Desalojo de Query en Worker por Prioridad
-                    if (worker_id != NULL) {
-                        log_info(logger, "## Se desaloja la Query %d (%d) y comienza a ejecutar la Query %d (%d) en el Worker %s",
-                                 query_a_desalojar->query_id, query_a_desalojar->prioridad,
-                                 query->query_id, query->prioridad, worker_id);
-                        free(worker_id);
-                    }
-
-                    desalojar_query(query_a_desalojar);
-                    // Ahora hay un worker disponible para la nueva query
-                } else {
-                    // No se pudo desalojar, liberar semáforos
-                    sem_post(&sem_workers_disponibles);
-                    continue;
-                }
-            }
-        }
+        // Esperar que haya workers disponibles
+        sem_wait(&sem_workers_disponibles);
+        if (!planificador_activo) break;
 
         // Obtener un worker disponible
         t_worker_conectado* worker = obtener_worker_disponible();
@@ -150,12 +104,12 @@ void* hilo_planificacion(void* arg) {
         }
 
         // Asignar query al worker
-        cambiar_estado_query(query, QUERY_EXEC);
-        marcar_worker_ocupado(worker->socket_fd);
         asignar_query_a_worker(query, worker);
 
-        // TODO: Enviar la query al worker según protocolo
-        log_info(logger, "Query %d asignada a Worker %d por planificador",
+        // Enviar la query al worker
+        enviar_query_a_worker(worker, query);
+
+        log_info(logger, "Query %d asignada y enviada a Worker %d por planificador",
                  query->query_id, worker->worker_numero);
     }
 
@@ -284,6 +238,8 @@ void marcar_worker_ocupado(int worker_socket_fd) {
 // ==================== FUNCIONES DE PRIORIDADES Y DESALOJO ====================
 
 bool requiere_desalojo(t_query_conectada* query_nueva) {
+    log_trace(logger,"[DESALOJO] Requiere desalojo para Query %d (prioridad %d)",
+              query_nueva->query_id, query_nueva->prioridad);
     // Verificar si hay workers disponibles primero
     pthread_mutex_lock(&mutex_lista_workers);
 
@@ -300,22 +256,37 @@ bool requiere_desalojo(t_query_conectada* query_nueva) {
 
     // Si hay workers disponibles, no necesitamos desalojar
     if (hay_worker_disponible) {
+        log_trace(logger, "[DESALOJO] Hay workers disponibles, no se requiere desalojo");
         return false;
     }
-
+    log_trace(logger, "[DESALOJO] No hay workers disponibles, verificando desalojo necesario");
     // No hay workers disponibles, verificar si podemos desalojar
     pthread_mutex_lock(&mutex_lista_querys);
 
+    // Primero verificar si hay queries de mayor prioridad esperando en READY
+    for (int i = 0; i < list_size(lista_querys_conectadas); i++) {
+        t_query_conectada* query_ready = list_get(lista_querys_conectadas, i);
+        if (query_ready->estado == QUERY_READY &&
+            query_ready->prioridad < query_nueva->prioridad) {
+            pthread_mutex_unlock(&mutex_lista_querys);
+            log_trace(logger, "[DESALOJO] Hay queries de mayor prioridad esperando en READY, no se requiere desalojo");
+            return false; // Hay queries más importantes esperando
+        }
+    }
+
+    // Si no hay queries de mayor prioridad esperando, verificar queries ejecutándose
     for (int i = 0; i < list_size(lista_querys_conectadas); i++) {
         t_query_conectada* query_ejecutando = list_get(lista_querys_conectadas, i);
         if (query_ejecutando->estado == QUERY_EXEC &&
             query_nueva->prioridad < query_ejecutando->prioridad) {
             pthread_mutex_unlock(&mutex_lista_querys);
-            return true; // Encontramos una query de menor prioridad ejecutando
+            log_trace(logger,"[DESALOJO] Hay desalojo");
+            return true; // Hay una query de menor prioridad ejecutando
         }
     }
 
     pthread_mutex_unlock(&mutex_lista_querys);
+    log_trace(logger,"[DESALOJO] No hay desalojo");
     return false;
 }
 

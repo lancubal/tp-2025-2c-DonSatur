@@ -92,5 +92,6 @@ void aplicar_aging();
 // Funciones auxiliares para asignación
 void asignar_query_a_worker(t_query_conectada* query, t_worker_conectado* worker);
 t_query_conectada* buscar_query_por_socket(int socket_fd);
+void enviar_query_a_worker(t_worker_conectado* worker, t_query_conectada* query);
 
 #endif // MASTER_PLANIFICACION_H

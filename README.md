@@ -44,6 +44,14 @@ bin/query_control query.config unaQuery 0
 ### Ejecutar el sistema
 ./launch_all.sh
 
+./launch_single.sh test_query.txt 1
+
+./launch_dual.sh test_query.txt query_usuarios.txt 1 2
+
+### Limpiar logs
+./clear_logs.sh
+
+
 ## Archivos importantes
 
 *_config: Se encargan de la carga de los archivos de configuracion de los modulos
@@ -57,8 +65,8 @@ module_tads: Definen las estructuras que seran usadas por multiples modulos, ent
 
 ## Planificacion modulo MASTER
 Query Control → QUERY_HANDSHAKE → Master
-                                    ↓
-                            Query en READY state
+                                                                          ↓
+                           Query en READY state
                                     ↓
                           sem_post(queries_pendientes)
                                     ↓
@@ -81,7 +89,6 @@ Worker procesa y envía WORKER_FINISHED
    - ¿Query tiene mayor prioridad que alguna ejecutando? → Desalojar
 3. Aging corre en paralelo reduciendo prioridades cada intervalo
 4. Cuando worker termina → Query pasa a EXIT, worker queda disponible
-
 
 ## Checkpoint
 

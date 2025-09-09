@@ -55,7 +55,7 @@ launch_in_terminal() {
             terminator --title="$title" --working-directory="$directory" -e "bash -c '$command; echo Press Enter to close...; read'" &
             ;;
         *)
-            echo "❌ No supported terminal emulator found. Please install gnome-terminal, xterm, konsole, alacritty, or terminator."
+            echo "ERROR: No supported terminal emulator found. Please install gnome-terminal, xterm, konsole, alacritty, or terminator."
             exit 1
             ;;
     esac
@@ -65,7 +65,7 @@ TERMINAL=$(detect_terminal)
 echo "Using terminal emulator: $TERMINAL"
 
 if [ "$TERMINAL" = "none" ]; then
-    echo "❌ No supported terminal emulator found!"
+    echo "ERROR: No supported terminal emulator found!"
     echo "Please install one of: gnome-terminal, xterm, konsole, alacritty, terminator"
     exit 1
 fi
@@ -73,74 +73,74 @@ fi
 echo ""
 
 # Compilar todos los módulos primero
-echo "🔧 Compilando módulos..."
+echo "Compilando módulos..."
 make -C utils > /dev/null 2>&1
 if [ $? -ne 0 ]; then
-    echo "❌ Error compilando utils"
+    echo "ERROR: Error compilando utils"
     exit 1
 fi
 
 make -C storage > /dev/null 2>&1
 if [ $? -ne 0 ]; then
-    echo "❌ Error compilando storage"
+    echo "ERROR: Error compilando storage"
     exit 1
 fi
 
 make -C worker > /dev/null 2>&1
 if [ $? -ne 0 ]; then
-    echo "❌ Error compilando worker"
+    echo "ERROR: Error compilando worker"
     exit 1
 fi
 
 make -C master > /dev/null 2>&1
 if [ $? -ne 0 ]; then
-    echo "❌ Error compilando master"
+    echo "ERROR: Error compilando master"
     exit 1
 fi
 
 make -C query_control > /dev/null 2>&1
 if [ $? -ne 0 ]; then
-    echo "❌ Error compilando query_control"
+    echo "ERROR: Error compilando query_control"
     exit 1
 fi
 
-echo "✅ Todos los módulos compilados exitosamente"
+echo "Todos los módulos compilados exitosamente"
 echo ""
 
 # 1. Lanzar Storage (debe iniciar primero)
-echo "🚀 Launching STORAGE..."
-launch_in_terminal "STORAGE - TP 2025" "$PROJECT_ROOT/storage" "bin/storage" "$TERMINAL"
+echo "Launching STORAGE..."
+launch_in_terminal "STORAGE - TP 2025" "$PROJECT_ROOT/storage" "bin/storage storage.config" "$TERMINAL"
 sleep 3
 
 # 2. Lanzar Master
-echo "🚀 Launching MASTER..."
-launch_in_terminal "MASTER - TP 2025" "$PROJECT_ROOT/master" "bin/master" "$TERMINAL"
+echo "Launching MASTER..."
+launch_in_terminal "MASTER - TP 2025" "$PROJECT_ROOT/master" "bin/master master.config" "$TERMINAL"
 sleep 3
 
 # 3. Lanzar 4 Workers
-echo "🚀 Launching WORKER 1..."
+echo "Launching WORKER 1..."
 launch_in_terminal "WORKER-1 - TP 2025" "$PROJECT_ROOT/worker" "bin/worker worker.config 1" "$TERMINAL"
 sleep 2
 
-echo "🚀 Launching WORKER 2..."
+echo "Launching WORKER 2..."
 launch_in_terminal "WORKER-2 - TP 2025" "$PROJECT_ROOT/worker" "bin/worker worker.config 2" "$TERMINAL"
 sleep 2
 
-echo "🚀 Launching WORKER 3..."
+echo "Launching WORKER 3..."
 launch_in_terminal "WORKER-3 - TP 2025" "$PROJECT_ROOT/worker" "bin/worker worker.config 3" "$TERMINAL"
 sleep 2
 
-echo "🚀 Launching WORKER 4..."
+echo "Launching WORKER 4..."
 launch_in_terminal "WORKER-4 - TP 2025" "$PROJECT_ROOT/worker" "bin/worker worker.config 4" "$TERMINAL"
 sleep 3
 
 # 4. Esperar un momento para que todo se estabilice
-echo "⏳ Esperando que todos los módulos se conecten..."
+echo "Esperando que todos los módulos se conecten..."
 sleep 5
 
 # 5. Lanzar Query Control con las 10 queries
 echo ""
-echo "🚀 Enviando QUERIES al sistema..."
+echo "Enviando QUERIES al sistema..."
 
 # Array de archivos de query
 QUERY_FILES=(
@@ -163,29 +163,16 @@ for i in "${!QUERY_FILES[@]}"; do
     priority=$((i + 1))
 
     if [ -f "$PROJECT_ROOT/$query_file" ]; then
-        echo "📤 Enviando Query $((i+1)): $query_file (Prioridad: $priority)"
-        launch_in_terminal "QUERY-$((i+1)) - $query_file" "$PROJECT_ROOT/query_control" "bin/query_control query.config $PROJECT_ROOT/$query_file $priority" "$TERMINAL"
+        echo "Enviando Query $((i+1)): $query_file (Prioridad: $priority)"
+        launch_in_terminal "QUERY-$((i+1)) - $query_file" "$PROJECT_ROOT/query_control" "bin/query_control query.config $query_file $priority" "$TERMINAL"
         sleep 1
     else
-        echo "⚠️  Archivo no encontrado: $query_file"
+        echo "ADVERTENCIA: Archivo no encontrado: $query_file"
     fi
 done
 
 echo ""
 echo "======================================"
-echo "✅ Sistema Storage lanzado completamente!"
+echo "Sistema Storage lanzado completamente!"
 echo "======================================"
-echo "Módulos activos:"
-echo "- Storage: Procesando solicitudes"
-echo "- Master: Coordinando workers"
-echo "- Workers (4): Ejecutando queries con IDs 1-4"
-echo "- Queries (10+): Enviadas con configuración y prioridades"
-echo ""
-echo "📊 Monitorea los logs en cada terminal"
-echo "📈 Las queries se ejecutarán con delays de 2s"
-echo "🔄 Los workers procesarán en paralelo"
-echo ""
-echo "Para detener el sistema:"
-echo "- Cierra cada terminal individualmente"
-echo "- O usa Ctrl+C en cada proceso"
-echo "======================================"
+

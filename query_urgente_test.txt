@@ -1,0 +1,5 @@
+CREATE urgente:urgente_db
+WRITE urgente:urgente_db 0 "PROCESO_URGENTE_ALTA_PRIORIDAD"
+READ urgente:urgente_db 0 64
+COMMIT urgente:urgente_db
+END

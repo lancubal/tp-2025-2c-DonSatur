@@ -1,0 +1,4 @@
+CREATE ventas:ventas_db
+WRITE ventas:ventas_db 0 "venta1,datos_venta"
+READ ventas:ventas_db 0 16
+END

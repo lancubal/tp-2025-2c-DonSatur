@@ -150,3 +150,329 @@ void deserialize_query_result(char* buffer, size_t size, t_query_result* query_r
     query_result->datos = malloc(datos_len);
     memcpy(query_result->datos, buffer + offset, datos_len);
 }
+
+void serialize_worker_query_execution(t_worker_query_execution* query_exec, char** buffer, size_t* size) {
+    size_t path_len = strlen(query_exec->path_archivo) + 1;
+
+    *size = sizeof(int) +               // query_id
+            sizeof(size_t) +            // Tamaño del string path_archivo
+            path_len;                   // String path_archivo
+
+    *buffer = malloc(*size);
+    size_t offset = 0;
+
+    // Serializar query_id
+    memcpy(*buffer + offset, &query_exec->query_id, sizeof(int));
+    offset += sizeof(int);
+
+    // Serializar path_archivo
+    memcpy(*buffer + offset, &path_len, sizeof(size_t));
+    offset += sizeof(size_t);
+    memcpy(*buffer + offset, query_exec->path_archivo, path_len);
+}
+
+void deserialize_worker_query_execution(char* buffer, size_t size, t_worker_query_execution* query_exec) {
+    size_t offset = 0;
+    size_t path_len;
+
+    // Deserializar query_id
+    memcpy(&query_exec->query_id, buffer + offset, sizeof(int));
+    offset += sizeof(int);
+
+    // Deserializar path_archivo
+    memcpy(&path_len, buffer + offset, sizeof(size_t));
+    offset += sizeof(size_t);
+
+    query_exec->path_archivo = malloc(path_len);
+    memcpy(query_exec->path_archivo, buffer + offset, path_len);
+}
+
+void serialize_storage_create(t_storage_create* create_op, char** buffer, size_t* size) {
+    size_t archivo_len = strlen(create_op->archivo) + 1;
+    size_t tag_len = strlen(create_op->tag) + 1;
+
+    *size = sizeof(size_t) + archivo_len + sizeof(size_t) + tag_len;
+    *buffer = malloc(*size);
+    size_t offset = 0;
+
+    // Serializar archivo
+    memcpy(*buffer + offset, &archivo_len, sizeof(size_t));
+    offset += sizeof(size_t);
+    memcpy(*buffer + offset, create_op->archivo, archivo_len);
+    offset += archivo_len;
+
+    // Serializar tag
+    memcpy(*buffer + offset, &tag_len, sizeof(size_t));
+    offset += sizeof(size_t);
+    memcpy(*buffer + offset, create_op->tag, tag_len);
+}
+
+void deserialize_storage_create(char* buffer, size_t size, t_storage_create* create_op) {
+    size_t offset = 0;
+    size_t archivo_len, tag_len;
+
+    // Deserializar archivo
+    memcpy(&archivo_len, buffer + offset, sizeof(size_t));
+    offset += sizeof(size_t);
+    create_op->archivo = malloc(archivo_len);
+    memcpy(create_op->archivo, buffer + offset, archivo_len);
+    offset += archivo_len;
+
+    // Deserializar tag
+    memcpy(&tag_len, buffer + offset, sizeof(size_t));
+    offset += sizeof(size_t);
+    create_op->tag = malloc(tag_len);
+    memcpy(create_op->tag, buffer + offset, tag_len);
+}
+
+void serialize_storage_truncate(t_storage_truncate* truncate_op, char** buffer, size_t* size) {
+    size_t archivo_len = strlen(truncate_op->archivo) + 1;
+    size_t tag_len = strlen(truncate_op->tag) + 1;
+
+    *size = sizeof(size_t) + archivo_len + sizeof(size_t) + tag_len + sizeof(int);
+    *buffer = malloc(*size);
+    size_t offset = 0;
+
+    // Serializar archivo
+    memcpy(*buffer + offset, &archivo_len, sizeof(size_t));
+    offset += sizeof(size_t);
+    memcpy(*buffer + offset, truncate_op->archivo, archivo_len);
+    offset += archivo_len;
+
+    // Serializar tag
+    memcpy(*buffer + offset, &tag_len, sizeof(size_t));
+    offset += sizeof(size_t);
+    memcpy(*buffer + offset, truncate_op->tag, tag_len);
+    offset += tag_len;
+
+    // Serializar tamaño
+    memcpy(*buffer + offset, &truncate_op->tamaño, sizeof(int));
+}
+
+void deserialize_storage_truncate(char* buffer, size_t size, t_storage_truncate* truncate_op) {
+    size_t offset = 0;
+    size_t archivo_len, tag_len;
+
+    // Deserializar archivo
+    memcpy(&archivo_len, buffer + offset, sizeof(size_t));
+    offset += sizeof(size_t);
+    truncate_op->archivo = malloc(archivo_len);
+    memcpy(truncate_op->archivo, buffer + offset, archivo_len);
+    offset += archivo_len;
+
+    // Deserializar tag
+    memcpy(&tag_len, buffer + offset, sizeof(size_t));
+    offset += sizeof(size_t);
+    truncate_op->tag = malloc(tag_len);
+    memcpy(truncate_op->tag, buffer + offset, tag_len);
+    offset += tag_len;
+
+    // Deserializar tamaño
+    memcpy(&truncate_op->tamaño, buffer + offset, sizeof(int));
+}
+
+void serialize_storage_read(t_storage_read* read_op, char** buffer, size_t* size) {
+    size_t archivo_len = strlen(read_op->archivo) + 1;
+
+    *size = sizeof(size_t) + archivo_len + sizeof(int) + sizeof(int);
+    *buffer = malloc(*size);
+    size_t offset = 0;
+
+    // Serializar archivo
+    memcpy(*buffer + offset, &archivo_len, sizeof(size_t));
+    offset += sizeof(size_t);
+    memcpy(*buffer + offset, read_op->archivo, archivo_len);
+    offset += archivo_len;
+
+    // Serializar direccion_base
+    memcpy(*buffer + offset, &read_op->direccion_base, sizeof(int));
+    offset += sizeof(int);
+
+    // Serializar tamaño
+    memcpy(*buffer + offset, &read_op->tamaño, sizeof(int));
+}
+
+void deserialize_storage_read(char* buffer, size_t size, t_storage_read* read_op) {
+    size_t offset = 0;
+    size_t archivo_len;
+
+    // Deserializar archivo
+    memcpy(&archivo_len, buffer + offset, sizeof(size_t));
+    offset += sizeof(size_t);
+    read_op->archivo = malloc(archivo_len);
+    memcpy(read_op->archivo, buffer + offset, archivo_len);
+    offset += archivo_len;
+
+    // Deserializar direccion_base
+    memcpy(&read_op->direccion_base, buffer + offset, sizeof(int));
+    offset += sizeof(int);
+
+    // Deserializar tamaño
+    memcpy(&read_op->tamaño, buffer + offset, sizeof(int));
+}
+
+void serialize_storage_write(t_storage_write* write_op, char** buffer, size_t* size) {
+    size_t archivo_len = strlen(write_op->archivo) + 1;
+    size_t tag_len = strlen(write_op->tag) + 1;
+    size_t datos_len = strlen(write_op->datos) + 1;
+
+    *size = sizeof(size_t) + archivo_len + sizeof(size_t) + tag_len +
+            sizeof(int) + sizeof(size_t) + datos_len;
+    *buffer = malloc(*size);
+    size_t offset = 0;
+
+    // Serializar archivo
+    memcpy(*buffer + offset, &archivo_len, sizeof(size_t));
+    offset += sizeof(size_t);
+    memcpy(*buffer + offset, write_op->archivo, archivo_len);
+    offset += archivo_len;
+
+    // Serializar tag
+    memcpy(*buffer + offset, &tag_len, sizeof(size_t));
+    offset += sizeof(size_t);
+    memcpy(*buffer + offset, write_op->tag, tag_len);
+    offset += tag_len;
+
+    // Serializar direccion_base
+    memcpy(*buffer + offset, &write_op->direccion_base, sizeof(int));
+    offset += sizeof(int);
+
+    // Serializar datos
+    memcpy(*buffer + offset, &datos_len, sizeof(size_t));
+    offset += sizeof(size_t);
+    memcpy(*buffer + offset, write_op->datos, datos_len);
+}
+
+void deserialize_storage_write(char* buffer, size_t size, t_storage_write* write_op) {
+    size_t offset = 0;
+    size_t archivo_len, tag_len, datos_len;
+
+    // Deserializar archivo
+    memcpy(&archivo_len, buffer + offset, sizeof(size_t));
+    offset += sizeof(size_t);
+    write_op->archivo = malloc(archivo_len);
+    memcpy(write_op->archivo, buffer + offset, archivo_len);
+    offset += archivo_len;
+
+    // Deserializar tag
+    memcpy(&tag_len, buffer + offset, sizeof(size_t));
+    offset += sizeof(size_t);
+    write_op->tag = malloc(tag_len);
+    memcpy(write_op->tag, buffer + offset, tag_len);
+    offset += tag_len;
+
+    // Deserializar direccion_base
+    memcpy(&write_op->direccion_base, buffer + offset, sizeof(int));
+    offset += sizeof(int);
+
+    // Deserializar datos
+    memcpy(&datos_len, buffer + offset, sizeof(size_t));
+    offset += sizeof(size_t);
+    write_op->datos = malloc(datos_len);
+    memcpy(write_op->datos, buffer + offset, datos_len);
+}
+
+void serialize_storage_tag(t_storage_tag* tag_op, char** buffer, size_t* size) {
+    size_t archivo_origen_len = strlen(tag_op->archivo_origen) + 1;
+    size_t tag_origen_len = strlen(tag_op->tag_origen) + 1;
+    size_t archivo_destino_len = strlen(tag_op->archivo_destino) + 1;
+    size_t tag_destino_len = strlen(tag_op->tag_destino) + 1;
+
+    *size = sizeof(size_t) + archivo_origen_len + sizeof(size_t) + tag_origen_len +
+            sizeof(size_t) + archivo_destino_len + sizeof(size_t) + tag_destino_len;
+    *buffer = malloc(*size);
+    size_t offset = 0;
+
+    // Serializar archivo_origen
+    memcpy(*buffer + offset, &archivo_origen_len, sizeof(size_t));
+    offset += sizeof(size_t);
+    memcpy(*buffer + offset, tag_op->archivo_origen, archivo_origen_len);
+    offset += archivo_origen_len;
+
+    // Serializar tag_origen
+    memcpy(*buffer + offset, &tag_origen_len, sizeof(size_t));
+    offset += sizeof(size_t);
+    memcpy(*buffer + offset, tag_op->tag_origen, tag_origen_len);
+    offset += tag_origen_len;
+
+    // Serializar archivo_destino
+    memcpy(*buffer + offset, &archivo_destino_len, sizeof(size_t));
+    offset += sizeof(size_t);
+    memcpy(*buffer + offset, tag_op->archivo_destino, archivo_destino_len);
+    offset += archivo_destino_len;
+
+    // Serializar tag_destino
+    memcpy(*buffer + offset, &tag_destino_len, sizeof(size_t));
+    offset += sizeof(size_t);
+    memcpy(*buffer + offset, tag_op->tag_destino, tag_destino_len);
+}
+
+void deserialize_storage_tag(char* buffer, size_t size, t_storage_tag* tag_op) {
+    size_t offset = 0;
+    size_t archivo_origen_len, tag_origen_len, archivo_destino_len, tag_destino_len;
+
+    // Deserializar archivo_origen
+    memcpy(&archivo_origen_len, buffer + offset, sizeof(size_t));
+    offset += sizeof(size_t);
+    tag_op->archivo_origen = malloc(archivo_origen_len);
+    memcpy(tag_op->archivo_origen, buffer + offset, archivo_origen_len);
+    offset += archivo_origen_len;
+
+    // Deserializar tag_origen
+    memcpy(&tag_origen_len, buffer + offset, sizeof(size_t));
+    offset += sizeof(size_t);
+    tag_op->tag_origen = malloc(tag_origen_len);
+    memcpy(tag_op->tag_origen, buffer + offset, tag_origen_len);
+    offset += tag_origen_len;
+
+    // Deserializar archivo_destino
+    memcpy(&archivo_destino_len, buffer + offset, sizeof(size_t));
+    offset += sizeof(size_t);
+    tag_op->archivo_destino = malloc(archivo_destino_len);
+    memcpy(tag_op->archivo_destino, buffer + offset, archivo_destino_len);
+    offset += archivo_destino_len;
+
+    // Deserializar tag_destino
+    memcpy(&tag_destino_len, buffer + offset, sizeof(size_t));
+    offset += sizeof(size_t);
+    tag_op->tag_destino = malloc(tag_destino_len);
+    memcpy(tag_op->tag_destino, buffer + offset, tag_destino_len);
+}
+
+void serialize_storage_file_op(t_storage_file_op* file_op, char** buffer, size_t* size) {
+    size_t archivo_len = strlen(file_op->archivo) + 1;
+    size_t tag_len = strlen(file_op->tag) + 1;
+
+    *size = sizeof(size_t) + archivo_len + sizeof(size_t) + tag_len;
+    *buffer = malloc(*size);
+    size_t offset = 0;
+
+    // Serializar archivo
+    memcpy(*buffer + offset, &archivo_len, sizeof(size_t));
+    offset += sizeof(size_t);
+    memcpy(*buffer + offset, file_op->archivo, archivo_len);
+    offset += archivo_len;
+
+    // Serializar tag
+    memcpy(*buffer + offset, &tag_len, sizeof(size_t));
+    offset += sizeof(size_t);
+    memcpy(*buffer + offset, file_op->tag, tag_len);
+}
+
+void deserialize_storage_file_op(char* buffer, size_t size, t_storage_file_op* file_op) {
+    size_t offset = 0;
+    size_t archivo_len, tag_len;
+
+    // Deserializar archivo
+    memcpy(&archivo_len, buffer + offset, sizeof(size_t));
+    offset += sizeof(size_t);
+    file_op->archivo = malloc(archivo_len);
+    memcpy(file_op->archivo, buffer + offset, archivo_len);
+    offset += archivo_len;
+
+    // Deserializar tag
+    memcpy(&tag_len, buffer + offset, sizeof(size_t));
+    offset += sizeof(size_t);
+    file_op->tag = malloc(tag_len);
+    memcpy(file_op->tag, buffer + offset, tag_len);
+}

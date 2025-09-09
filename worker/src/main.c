@@ -1,5 +1,7 @@
 #include <worker_config.h>
 #include "worker_conexion.h"
+#include "worker_interpreter.h"
+#include "worker_memoria.h"
 #include <utils/config.h>
 #include <utils/logger.h>
 #include <pthread.h>
@@ -27,16 +29,41 @@ int main(int argc, char *argv[])
 
     // Cargar la configuracion
     worker_config = cargar_configuracion_worker(archivo_config);
+    if (worker_config == NULL) {
+        printf("Error: No se pudo cargar la configuración desde %s\n", archivo_config);
+        exit(EXIT_FAILURE);
+    }
 
     // Iniciar el logger
     t_log_level log_level = log_level_from_string(worker_config->log_level);
     logger = crear_logger_con_nivel(log_level);
-    log_debug(logger, "Iniciando módulo worker");
-    log_debug(logger, "Worker ID: %s", worker_id);
-    log_debug(logger, "Configuración worker cargada correctamente");
 
+    log_info(logger, "=== INICIANDO WORKER %s ===", worker_id);
+    log_debug(logger, "Archivo de configuración: %s", archivo_config);
+    log_debug(logger, "Worker ID: %s", worker_id);
+    log_debug(logger, "Master: %s:%s", worker_config->ip_master, worker_config->puerto_master);
+    log_debug(logger, "Storage: %s:%s", worker_config->ip_storage, worker_config->puerto_storage);
+    log_debug(logger, "Tamaño de memoria: %d KB", worker_config->tam_memoria);
+    log_debug(logger, "Retardo de memoria: %d ms", worker_config->retardo_memoria);
+    log_debug(logger, "Algoritmo de reemplazo: %s", worker_config->algoritmo_reemplazo);
+    log_debug(logger, "Path queries: %s", worker_config->path_queries);
+
+    // Inicializar memoria interna y intérprete
+    inicializar_memoria();
+    inicializar_interpreter();
+
+    // Iniciar conexiones con Storage y Master
     iniciarConexiones();
 
-    log_debug(logger, "Finalizando módulo worker");
+    log_info(logger, "=== FINALIZANDO WORKER %s ===", worker_id);
+
+    // Finalizar componentes
+    finalizar_interpreter();
+    finalizar_memoria();
     fin_conexion();
+
+    // Liberar recursos
+    liberar_configuracion_worker(worker_config);
+
+    return 0;
 }

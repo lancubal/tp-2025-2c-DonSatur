@@ -50,6 +50,47 @@ t_query_conectada* agregar_query_conectada(int socket_fd, char* archivo_query, i
 
     pthread_mutex_unlock(&mutex_lista_querys);
 
+    // Si usamos algoritmo de prioridades, verificar si la nueva query requiere desalojo
+    if (string_equals_ignore_case(master_config->algoritmo_planificacion, "PRIORIDADES")) {
+        if (requiere_desalojo(nueva_query)) {
+            // Desalojar la query de menor prioridad que está ejecutando
+            t_query_conectada* query_a_desalojar = obtener_query_menor_prioridad_ejecutando();
+            if (query_a_desalojar != NULL) {
+                // Obtener información del worker antes del desalojo para el log
+                char* worker_id = NULL;
+                pthread_mutex_lock(&mutex_asignaciones);
+                for (int i = 0; i < list_size(lista_asignaciones); i++) {
+                    t_query_worker_asignacion* asignacion = list_get(lista_asignaciones, i);
+                    if (asignacion->query_id == query_a_desalojar->query_id) {
+                        pthread_mutex_lock(&mutex_lista_workers);
+                        for (int j = 0; j < list_size(lista_workers_conectados); j++) {
+                            t_worker_conectado* worker = list_get(lista_workers_conectados, j);
+                            if (worker->socket_fd == asignacion->worker_socket_fd) {
+                                worker_id = string_duplicate(worker->worker_id);
+                                break;
+                            }
+                        }
+                        pthread_mutex_unlock(&mutex_lista_workers);
+                        break;
+                    }
+                }
+                pthread_mutex_unlock(&mutex_asignaciones);
+
+                // LOG OBLIGATORIO: Desalojo de Query en Worker por Prioridad
+                if (worker_id != NULL) {
+                    log_info(logger, "## Se desaloja la Query %d (%d) y comienza a ejecutar la Query %d (%d) en el Worker %s",
+                             query_a_desalojar->query_id, query_a_desalojar->prioridad,
+                             nueva_query->query_id, nueva_query->prioridad, worker_id);
+                    free(worker_id);
+                }
+
+                desalojar_query(query_a_desalojar);
+                log_debug(logger, "Query %d requirió desalojo al llegar. Se desalojó Query %d",
+                         nueva_query->query_id, query_a_desalojar->query_id);
+            }
+        }
+    }
+
     // Notificar al planificador que hay una nueva query pendiente
     sem_post(&sem_queries_pendientes);
 
@@ -484,27 +525,45 @@ void notificar_desalojo_worker(int worker_socket_fd, t_query_conectada* query) {
     free(desalojo_packet);
 }
 
-void procesar_query_y_asignar_worker(t_query_conectada* query) {
-    // Buscar un worker disponible (algoritmo simple: primer worker disponible)
-    pthread_mutex_lock(&mutex_lista_workers);
+void enviar_query_a_worker(t_worker_conectado* worker, t_query_conectada* query) {
+    log_info(logger, "Enviando Query %d al Worker %s (socket %d) - Archivo: %s",
+             query->query_id, worker->worker_id, worker->socket_fd, query->archivo_query);
 
-    if (list_is_empty(lista_workers_conectados)) {
-        log_warning(logger, "No hay workers disponibles para procesar query %d", query->query_id);
-        pthread_mutex_unlock(&mutex_lista_workers);
-        return;
+    // Crear estructura de ejecución de query para el worker
+    t_worker_query_execution query_exec;
+    query_exec.query_id = query->query_id;
+    query_exec.path_archivo = query->archivo_query;
+
+    // Serializar la estructura
+    char* serialized_data;
+    size_t serialized_size;
+    serialize_worker_query_execution(&query_exec, &serialized_data, &serialized_size);
+
+    // Crear paquete para enviar al worker
+    t_packet* query_packet = create_packet(WORKER_EXECUTE_QUERY, serialized_size, serialized_data, NULL);
+
+    // Enviar al worker
+    if (send_packet(worker->socket_fd, query_packet)) {
+        log_info(logger, "Query %d enviada exitosamente al Worker %s",
+                 query->query_id, worker->worker_id);
+
+        // Cambiar estado de la query a EXEC
+        cambiar_estado_query(query, QUERY_EXEC);
+
+        // Marcar worker como ocupado
+        marcar_worker_ocupado(worker->socket_fd);
+
+    } else {
+        log_error(logger, "Error al enviar Query %d al Worker %s",
+                  query->query_id, worker->worker_id);
+
+        // En caso de error, remover la asignación y mantener query en READY
+        remover_asignacion_por_query(query->query_id);
     }
 
-    // Por ahora, asignar al primer worker disponible
-    // TODO: Implementar algoritmo de planificación según ALGORITMO_PLANIFICACION
-    t_worker_conectado* worker = list_get(lista_workers_conectados, 0);
-    pthread_mutex_unlock(&mutex_lista_workers);
-
-    // Crear la asignación
-    asignar_query_a_worker(query, worker);
-
-    // Enviar la query al worker (implementar según protocolo específico)
-    // TODO: Implementar envío de query al worker
-    log_info(logger, "Query %d enviada a Worker %d para procesamiento", query->query_id, worker->worker_numero);
+    // Liberar recursos
+    free(serialized_data);
+    destroy_packet(query_packet);
 }
 
 void reenviar_mensaje_a_query(int worker_socket_fd, t_packet* mensaje) {

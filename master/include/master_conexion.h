@@ -45,6 +45,8 @@ void agregar_worker_conectado(int socket_fd, char* worker_id);
 void remover_worker_conectado(int socket_fd);
 void liberar_lista_workers();
 t_worker_conectado* buscar_worker_por_socket(int socket_fd);
+void marcar_worker_disponible(int worker_socket_fd);
+void marcar_worker_ocupado(int worker_socket_fd);
 
 // Funciones para manejar asignaciones query-worker
 void inicializar_asignaciones();
@@ -57,6 +59,7 @@ void liberar_asignaciones();
 
 // Funciones para gestión de queries y reenvío de mensajes
 void procesar_query_y_asignar_worker(t_query_conectada* query);
+void enviar_query_a_worker(t_worker_conectado* worker, t_query_conectada* query);
 void reenviar_mensaje_a_query(int worker_socket_fd, t_packet* mensaje);
 
 // Funciones para manejo de desconexiones
