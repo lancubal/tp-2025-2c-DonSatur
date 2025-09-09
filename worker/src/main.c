@@ -34,9 +34,11 @@ int main(int argc, char *argv[])
         exit(EXIT_FAILURE);
     }
 
-    // Iniciar el logger
+    // Iniciar el logger 
+    char log_filename[64];
+    snprintf(log_filename, sizeof(log_filename), "worker_%s.log", worker_id);
     t_log_level log_level = log_level_from_string(worker_config->log_level);
-    logger = crear_logger_con_nivel(log_level);
+    logger = crear_logger_con_nombre_y_nivel(log_filename, log_level);
 
     log_info(logger, "=== INICIANDO WORKER %s ===", worker_id);
     log_debug(logger, "Archivo de configuración: %s", archivo_config);

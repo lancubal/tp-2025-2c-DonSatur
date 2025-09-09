@@ -474,11 +474,11 @@ void manejar_cancelacion_query(t_query_conectada* query) {
             break;
 
         case QUERY_EXEC:
-            log_info(logger, "Cancelando Query %d en estado EXEC - notificando desalojo al Worker", query->query_id);
-
             // Buscar la asignación para encontrar el worker
             t_query_worker_asignacion* asignacion = buscar_asignacion_por_query(query->socket_fd);
             if (asignacion != NULL) {
+                log_info(logger, "Cancelando Query %d en estado EXEC - notificando desalojo al Worker", query->query_id);
+
                 // Notificar al worker que debe desalojar la query
                 notificar_desalojo_worker(asignacion->worker_socket_fd, query);
 
@@ -491,7 +491,7 @@ void manejar_cancelacion_query(t_query_conectada* query) {
                 // Remover asignación
                 remover_asignacion_por_query(query->query_id);
             } else {
-                log_warning(logger, "No se encontró asignación para Query %d en estado EXEC", query->query_id);
+                log_info(logger, "Query %d en estado EXEC ya terminó normalmente - no se requiere desalojo", query->query_id);
                 cambiar_estado_query(query, QUERY_EXIT);
             }
             break;

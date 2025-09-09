@@ -68,8 +68,10 @@ int main(int argc, char *argv[])
     }
 
     // Iniciar el logger
+    char log_filename[64];
+    snprintf(log_filename, sizeof(log_filename), "worker_%s.log", archivo_query);
     t_log_level log_level = log_level_from_string(query_config->log_level);
-    inicializar_logger(archivo_query, log_level);
+    logger = crear_logger_con_nombre_y_nivel(log_filename, log_level);
 
     log_info(logger, "=== INICIANDO QUERY CONTROL ===");
     log_debug(logger, "Archivo de configuración: %s", archivo_config);
