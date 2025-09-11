@@ -1,5 +1,5 @@
-#ifndef WORKER_INTERPRETER_H
-#define WORKER_INTERPRETER_H
+#ifndef CICLO_DE_INSTRUCCION_H
+#define CICLO_DE_INSTRUCCION_H
 
 #include "worker_config.h"
 #include "worker_memoria.h"
@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <time.h>
+#include "sockets/protocol.h"
 
 // Tipos de instrucciones
 typedef enum {
@@ -45,36 +46,16 @@ typedef struct {
     int retardo;             // Para WAIT
 } t_instruccion;
 
-// Estructura para el estado del intérprete
-typedef struct {
-    char* archivo_query_actual;
-    FILE* archivo_abierto;
-    int pc;
-    bool ejecutando;
-    t_list* lineas_cache; // Cache pequeño de líneas leídas
-} t_interpreter_state;
-
-// Variables globales del intérprete
-extern t_interpreter_state* interpreter_state;
 extern t_log* logger;
 extern worker_config_t* worker_config;
 extern int socketMaster; // Socket para comunicación con Master
 extern int socketStorage; // Socket para comunicación con Storage
+extern bool desalojo_pendiente;
 
-// ==================== FUNCIONES PRINCIPALES ====================
-void inicializar_interpreter();
-void finalizar_interpreter();
-
-// ==================== GESTIÓN DE QUERIES ====================
-bool cargar_archivo_query(char* path_archivo);
-void cerrar_archivo_query();
 t_instruccion* leer_siguiente_instruccion();
 t_instruccion* parsear_instruccion(char* linea);
-void ir_a_linea(int numero_linea);
+bool parsear_archivo_tag(char* archivo_tag, char** archivo, char** tag);
 
-// ==================== EJECUCIÓN DE QUERIES ====================
-bool ejecutar_query_desde_archivo(char* path_archivo);
-bool ejecutar_query_desde_pc(int pc_inicial);
 bool ejecutar_instruccion(t_instruccion* instruccion);
 
 // ==================== IMPLEMENTACIÓN DE INSTRUCCIONES ====================
@@ -88,6 +69,9 @@ bool ejecutar_commit(t_instruccion* instruccion);
 bool ejecutar_flush(t_instruccion* instruccion);
 bool ejecutar_delete(t_instruccion* instruccion);
 bool ejecutar_end(t_instruccion* instruccion);
+
+
+void ciclo_de_instruccion(t_worker_query_execution* query);
 
 // ==================== FUNCIONES AUXILIARES ====================
 
@@ -207,11 +191,5 @@ bool notificar_end_query(void);
  */
 bool enviar_datos_read_master(char* datos, int tamaño);
 
-// ==================== CONTROL DE EJECUCIÓN ====================
-void pausar_ejecucion();
-void reanudar_ejecucion();
-void detener_ejecucion();
-int obtener_pc_actual();
-bool esta_ejecutando();
-
-#endif // WORKER_INTERPRETER_H
+bool notificar_desalojo_query(t_worker_query_execution* query);
+#endif // CICLO_DE_INSTRUCCION_H

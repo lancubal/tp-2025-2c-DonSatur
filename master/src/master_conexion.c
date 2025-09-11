@@ -1,5 +1,4 @@
 #include "master_conexion.h"
-#include "master_planificacion.h"
 
 typedef struct
 {
@@ -392,14 +391,20 @@ void manejar_desconexion_worker(int worker_socket_fd) {
         // Buscar la query afectada
         t_query_conectada* query_afectada = buscar_query_por_socket(asignacion->query_socket_fd);
         if (query_afectada != NULL) {
-            // Cambiar estado de la query a EXIT
-            cambiar_estado_query(query_afectada, QUERY_EXIT);
+            // Solo marcar como EXIT si no está siendo desalojada
+            if (query_afectada->estado != QUERY_DESALOJANDO) {
+                // Cambiar estado de la query a EXIT
+                cambiar_estado_query(query_afectada, QUERY_EXIT);
 
-            // Notificar error al Query Control
-            char mensaje_error[256];
-            snprintf(mensaje_error, sizeof(mensaje_error),
-                    "Worker desconectado durante ejecución de Query %d", query_afectada->query_id);
-            notificar_error_query(asignacion->query_socket_fd, mensaje_error);
+                // Notificar error al Query Control
+                char mensaje_error[256];
+                snprintf(mensaje_error, sizeof(mensaje_error),
+                        "Worker desconectado durante ejecución de Query %d", query_afectada->query_id);
+                notificar_error_query(asignacion->query_socket_fd, mensaje_error);
+            } else {
+                log_debug(logger, "Query %d está siendo desalojada, no se marca como EXIT por desconexión de worker",
+                         query_afectada->query_id);
+            }
         }
 
         // Remover la asignación
@@ -433,13 +438,22 @@ void manejar_desconexion_cliente(int cliente_socket) {
         // Guardar información antes de procesar cancelación
         int query_id = query->query_id;
         int prioridad = query->prioridad;
+        t_query_estado estado_actual = query->estado;
 
         log_debug(logger, "Query Control desconectada - Query ID: %d, Estado actual: %s",
-                 query->query_id,
-                 query->estado == QUERY_READY ? "READY" :
-                 query->estado == QUERY_EXEC ? "EXEC" : "EXIT");
+                 query_id,
+                 estado_actual == QUERY_READY ? "READY" :
+                 estado_actual == QUERY_EXEC ? "EXEC" :
+                 estado_actual == QUERY_DESALOJANDO ? "DESALOJANDO" : "EXIT");
 
-        manejar_cancelacion_query(query);
+        // Solo procesar cancelación si la query no está ya en EXIT
+        if (estado_actual != QUERY_EXIT) {
+            manejar_cancelacion_query(query);
+        } else {
+            log_debug(logger, "Query %d ya estaba en estado EXIT - solo removiendo de lista", query_id);
+        }
+
+        // Remover query de la lista (libera memoria)
         remover_query_conectada(cliente_socket);
 
         // LOG OBLIGATORIO: Desconexión de Query Control
@@ -449,6 +463,7 @@ void manejar_desconexion_cliente(int cliente_socket) {
 
         log_info(logger, "## Se desconecta un Query Control. Se finaliza la Query %d con prioridad %d. Nivel multiprocesamiento %d",
                  query_id, prioridad, cantidad_querys);
+
         return;
     }
 
@@ -467,6 +482,17 @@ void manejar_desconexion_cliente(int cliente_socket) {
 }
 
 void manejar_cancelacion_query(t_query_conectada* query) {
+
+    if (query == NULL) {
+        log_warning(logger, "Intento de cancelar query NULL");
+        return;
+    }
+
+    log_debug(logger, "Cancelando Query %d en estado %s", query->query_id,
+              query->estado == QUERY_READY ? "READY" :
+              query->estado == QUERY_EXEC ? "EXEC" :
+              query->estado == QUERY_DESALOJANDO ? "DESALOJANDO" : "EXIT");
+
     switch (query->estado) {
         case QUERY_READY:
             log_info(logger, "Cancelando Query %d en estado READY - cambio directo a EXIT", query->query_id);
@@ -491,15 +517,32 @@ void manejar_cancelacion_query(t_query_conectada* query) {
                 // Remover asignación
                 remover_asignacion_por_query(query->query_id);
             } else {
-                log_info(logger, "Query %d en estado EXEC ya terminó normalmente - no se requiere desalojo", query->query_id);
+                log_debug(logger, "Query %d en estado EXEC sin asignación activa - ya terminó normalmente", query->query_id);
                 cambiar_estado_query(query, QUERY_EXIT);
             }
             break;
 
+        case QUERY_DESALOJANDO:
+            log_info(logger, "Cancelando Query %d en estado DESALOJANDO - cambio directo a EXIT", query->query_id);
+            cambiar_estado_query(query, QUERY_EXIT);
+
+            // Buscar la asignación para encontrar el worker
+            t_query_worker_asignacion* asignacion_desalojando = buscar_asignacion_por_query(query->socket_fd);
+
+            if (asignacion_desalojando != NULL) {
+                // Marcar worker como disponible
+                marcar_worker_disponible(asignacion_desalojando->worker_socket_fd);
+
+                // Remover asignación
+                remover_asignacion_por_query(query->query_id);
+            }
+            break;
+
         case QUERY_EXIT:
-            log_debug(logger, "Query %d ya estaba en estado EXIT", query->query_id);
+            log_debug(logger, "Query %d ya estaba en estado EXIT - no se requiere cancelación", query->query_id);
             break;
     }
+
 }
 
 void notificar_desalojo_worker(int worker_socket_fd, t_query_conectada* query) {
@@ -526,20 +569,25 @@ void notificar_desalojo_worker(int worker_socket_fd, t_query_conectada* query) {
 }
 
 void enviar_query_a_worker(t_worker_conectado* worker, t_query_conectada* query) {
-    log_info(logger, "Enviando Query %d al Worker %s (socket %d) - Archivo: %s",
-             query->query_id, worker->worker_id, worker->socket_fd, query->archivo_query);
+    log_info(logger, "Enviando Query %d al Worker %s (socket %d) - Archivo: %s, PC: %d",
+             query->query_id, worker->worker_id, worker->socket_fd, query->archivo_query, query->program_counter);
 
-    // Crear estructura de ejecución de query para el worker
     t_worker_query_execution query_exec;
     query_exec.query_id = query->query_id;
     query_exec.path_archivo = query->archivo_query;
+    query_exec.program_counter = query->program_counter;  // 0 si es nueva, >0 si fue desalojada
+
+    if (query->program_counter > 0) {
+        log_info(logger, "Reanudando Query %d desde PC %d", query->query_id, query->program_counter);
+    } else {
+        log_info(logger, "Iniciando Query %d desde PC %d", query->query_id, query->program_counter);
+    }
 
     // Serializar la estructura
     char* serialized_data;
     size_t serialized_size;
     serialize_worker_query_execution(&query_exec, &serialized_data, &serialized_size);
 
-    // Crear paquete para enviar al worker
     t_packet* query_packet = create_packet(WORKER_EXECUTE_QUERY, serialized_size, serialized_data, NULL);
 
     // Enviar al worker
@@ -562,7 +610,6 @@ void enviar_query_a_worker(t_worker_conectado* worker, t_query_conectada* query)
     }
 
     // Liberar recursos
-    free(serialized_data);
     destroy_packet(query_packet);
 }
 
@@ -608,10 +655,24 @@ void procesar_conexion(void *void_args)
     {
         // Recibir un paquete
         t_packet *packet = malloc(sizeof(t_packet));
-        if (recv_packet(cliente_socket, packet))
+        if (!recv_packet(cliente_socket, packet))
         {
-            loggear_mensaje_recibido(packet->op_code);
+            // Error al recibir paquete o conexión cerrada
+            log_debug(logger, "Error al recibir paquete o conexión cerrada para socket %d", cliente_socket);
+            free(packet);
+            break;
         }
+
+        // Verificar si es un código de error que indica desconexión
+        if (packet->op_code == ERROR_OP) {
+            log_trace(logger, "[TRACE] ERROR_OP recibido para socket %d", cliente_socket);
+            log_debug(logger, "Cliente desconectado de %s...", server_name);
+            free(packet->payload);
+            free(packet);
+            break;
+        }
+
+        loggear_mensaje_recibido(packet->op_code);
         // Procesamos el mensaje de acuerdo a su código de operación
         switch (packet->op_code)
         {
@@ -648,7 +709,7 @@ void procesar_conexion(void *void_args)
             t_query_conectada* nueva_query = agregar_query_conectada(cliente_socket, query_info->archivo_query, query_info->prioridad);
 
             if (nueva_query != NULL) {
-                log_info(logger, "Query %d registrada en estado READY - será planificada automáticamente", nueva_query->query_id);
+                log_info(logger, "Query %d registrada en estado READY", nueva_query->query_id);
             }
 
             free(query_info->archivo_query);
@@ -765,6 +826,9 @@ void procesar_conexion(void *void_args)
                 // Buscar la query para cambiar su estado a EXIT
                 t_query_conectada* query = buscar_query_por_socket(asignacion->query_socket_fd);
                 if (query != NULL) {
+                    if (query->estado == QUERY_DESALOJANDO) {
+                        log_info(logger, "Query %d completada mientras estaba siendo desalojada - cambiando a EXIT", query->query_id);
+                    }
                     cambiar_estado_query(query, QUERY_EXIT);
                 }
 
@@ -776,15 +840,72 @@ void procesar_conexion(void *void_args)
             }
             break;
         }
-        // Errores
-        case ERROR_OP:
-            log_debug(logger, "Cliente desconectado de %s...", server_name);
-            manejar_desconexion_cliente(cliente_socket);
-            return;
+        case WORKER_DESALOJO:
+        {
+            log_debug(logger, "Desalojo completado por worker en socket: %d", cliente_socket);
+
+            // Deserializar la información de desalojo
+            t_worker_desalojo desalojo_info;
+            size_t offset = 0;
+            memcpy(&desalojo_info.query_id, packet->payload + offset, sizeof(int));
+            offset += sizeof(int);
+            memcpy(&desalojo_info.program_counter, packet->payload + offset, sizeof(int));
+
+            log_debug(logger, "Worker completó desalojo - Query ID: %d, PC: %d",
+                     desalojo_info.query_id, desalojo_info.program_counter);
+
+            // Buscar información del worker para el log
+            t_query_worker_asignacion* asignacion = buscar_asignacion_por_worker(cliente_socket);
+            if (asignacion != NULL) {
+                t_worker_conectado* worker = buscar_worker_por_socket(cliente_socket);
+                if (worker != NULL) {
+                    // LOG OBLIGATORIO: Desalojo completado por Worker
+                    log_info(logger, "## Worker %s completó desalojo de Query %d con PC %d",
+                             worker->worker_id, desalojo_info.query_id, desalojo_info.program_counter);
+                }
+            }
+
+            // Completar el proceso de desalojo
+            completar_desalojo_query(desalojo_info.query_id, desalojo_info.program_counter, cliente_socket);
+
+            break;
+        }
+        case WORKER_PC_RESPONSE:
+        {
+            log_debug(logger, "Respuesta PC recibida de worker en socket: %d", cliente_socket);
+
+            // Deserializar PC response
+            t_worker_pc_response pc_response;
+            deserialize_worker_pc_response((char*)packet->payload, packet->payload_size, &pc_response);
+
+            if (!pc_response.success) {
+                log_warning(logger, "Worker reportó que Query %d ya terminó - no se puede desalojar", pc_response.query_id);
+
+                // Buscar la query y cambiarla a EXIT si aún no está
+                pthread_mutex_lock(&mutex_lista_querys);
+                for (int i = 0; i < list_size(lista_querys_conectadas); i++) {
+                    t_query_conectada* query = list_get(lista_querys_conectadas, i);
+                    if (query->query_id == pc_response.query_id && query->estado != QUERY_EXIT) {
+                        log_debug(logger, "Cambiando Query %d a EXIT por terminación en worker", query->query_id);
+                        cambiar_estado_query(query, QUERY_EXIT);
+                        break;
+                    }
+                }
+                pthread_mutex_unlock(&mutex_lista_querys);
+            } else {
+                log_debug(logger, "PC recibido para Query %d: %d", pc_response.query_id, pc_response.program_counter);
+
+                // Completar el proceso de desalojo asíncronamente
+                completar_desalojo_query(pc_response.query_id, pc_response.program_counter, cliente_socket);
+            }
+            break;
+        }
+        // Casos de error
         default:
-            log_error(logger, "Algo anduvo mal en el server de %s", server_name);
-            log_debug(logger, "Cop: %d", packet->op_code);
+            log_error(logger, "Algo anduvo mal en el server de %s - Código desconocido: %d", server_name, packet->op_code);
             manejar_desconexion_cliente(cliente_socket);
+            free(packet->payload);
+            free(packet);
             return;
         }
 

@@ -1,299 +1,25 @@
-#include "worker_interpreter.h"
-#include <sockets/protocol.h>
+#include "ciclo_de_instruccion.h"
 
-t_instruccion* crear_instruccion(void);
-void liberar_instruccion(t_instruccion* instruccion);
-char* obtener_nombre_instruccion(t_tipo_instruccion tipo);
-
-// Variable global del intérprete
-t_interpreter_state* interpreter_state = NULL;
-
-// ==================== FUNCIONES PRINCIPALES ====================
-
-void inicializar_interpreter() {
-    interpreter_state = malloc(sizeof(t_interpreter_state));
-    interpreter_state->archivo_query_actual = NULL;
-    interpreter_state->archivo_abierto = NULL;
-    interpreter_state->pc = 0;
-    interpreter_state->ejecutando = false;
-    interpreter_state->lineas_cache = list_create();
-
-    log_info(logger, "Intérprete de queries inicializado");
-}
-
-void finalizar_interpreter() {
-    if (interpreter_state == NULL) return;
-
-    log_debug(logger, "Finalizando intérprete de queries...");
-
-    // Cerrar archivo si está abierto
-    if (interpreter_state->archivo_abierto) {
-        fclose(interpreter_state->archivo_abierto);
-        interpreter_state->archivo_abierto = NULL;
-    }
-
-    // Liberar lista de líneas en caché
-    if (interpreter_state->lineas_cache) {
-        list_destroy_and_destroy_elements(interpreter_state->lineas_cache, free);
-    }
-
-    // Liberar el estado del intérprete
-    free(interpreter_state);
-    interpreter_state = NULL;
-
-    log_debug(logger, "Intérprete de queries finalizado");
-}
-
-bool solicitar_commit_archivo(char* archivo, char* tag) {
-    log_debug(logger, "Enviando solicitud COMMIT al Storage: %s:%s", archivo, tag);
-
-    // Crear estructura y serializar
-    t_storage_file_op file_op;
-    file_op.archivo = archivo;
-    file_op.tag = tag;
-
-    char* payload;
-    size_t payload_size;
-    serialize_storage_file_op(&file_op, &payload, &payload_size);
-
-    // Crear y enviar packet
-    t_packet* packet = create_packet(STORAGE_COMMIT, payload_size, payload, NULL);
-
-    extern int socketStorage;
-    bool exito = false;
-
-    if (send_packet(socketStorage, packet)) {
-        // Esperar respuesta del Storage
-        t_packet* respuesta = malloc(sizeof(t_packet));
-        if (recv_packet(socketStorage, respuesta)) {
-            if (respuesta->op_code == OK) {
-                log_debug(logger, "COMMIT exitoso en Storage: %s:%s", archivo, tag);
-                exito = true;
-            } else {
-                log_error(logger, "Error en COMMIT - Storage respondió: %d", respuesta->op_code);
-            }
-            free(respuesta->payload);
-            free(respuesta);
-        } else {
-            log_error(logger, "Error al recibir respuesta de COMMIT del Storage");
-            free(respuesta);
-        }
-    } else {
-        log_error(logger, "Error al enviar COMMIT al Storage");
-    }
-
-    free(payload);
-    destroy_packet(packet);
-    return exito;
-}
-
-// ==================== GESTIÓN DE QUERIES ====================
-
-bool cargar_archivo_query(char* path_archivo) {
-    // Cerrar archivo anterior si existe
-    cerrar_archivo_query();
-
-    // Construir ruta completa usando PATH_QUERIES del config
-    char* ruta_completa = string_from_format("%s/%s", worker_config->path_queries, path_archivo);
-
-    log_debug(logger, "Intentando abrir archivo: %s", path_archivo);
-    log_debug(logger, "PATH_QUERIES configurado: %s", worker_config->path_queries);
-    log_debug(logger, "Ruta completa construida: %s", ruta_completa);
-
-    // Abrir nuevo archivo
-    interpreter_state->archivo_abierto = fopen(ruta_completa, "r");
-    if (interpreter_state->archivo_abierto == NULL) {
-        log_error(logger, "Error al abrir archivo de query: %s (ruta utilizada: %s)", path_archivo, ruta_completa);
-        free(ruta_completa);
-        return false;
-    }
-
-    // Guardar path del archivo (usar la ruta completa)
-    interpreter_state->archivo_query_actual = string_duplicate(ruta_completa);
-    interpreter_state->pc = 0;
-
-    log_info(logger, "Archivo de query cargado: %s", ruta_completa);
-    free(ruta_completa);
-
-    return true;
-}
-
-void cerrar_archivo_query() {
-    if (interpreter_state->archivo_abierto != NULL) {
-        fclose(interpreter_state->archivo_abierto);
-        interpreter_state->archivo_abierto = NULL;
-    }
-
-    if (interpreter_state->archivo_query_actual != NULL) {
-        free(interpreter_state->archivo_query_actual);
-        interpreter_state->archivo_query_actual = NULL;
-    }
-
-    // Limpiar cache
-    if (interpreter_state->lineas_cache) {
-        list_clean_and_destroy_elements(interpreter_state->lineas_cache, free);
-    }
-}
-
-t_instruccion* leer_siguiente_instruccion() {
-    if (interpreter_state->archivo_abierto == NULL) {
-        log_error(logger, "No hay archivo de query abierto");
-        return NULL;
-    }
-
-    // Ir a la línea correspondiente al PC
-    ir_a_linea(interpreter_state->pc);
-
-    char* linea = NULL;
-    size_t len = 0;
-    ssize_t read;
-
-    // Leer líneas hasta encontrar una instrucción válida
-    while ((read = getline(&linea, &len, interpreter_state->archivo_abierto)) != -1) {
-        // Eliminar salto de línea
-        if (linea[read - 1] == '\n') {
-            linea[read - 1] = '\0';
-        }
-
-        // Eliminar espacios
-        string_trim(&linea);
-
-        // Ignorar líneas vacías y comentarios
-        if (strlen(linea) > 0 && linea[0] != '#') {
-            t_instruccion* instruccion = parsear_instruccion(linea);
-            free(linea);
-
-            if (instruccion != NULL) {
-                log_debug(logger, "Instrucción leída en PC %d: %s",
-                         interpreter_state->pc,
-                         obtener_nombre_instruccion(instruccion->tipo));
-                return instruccion;
-            }
-        }
-
-        interpreter_state->pc++;
-    }
-
-    free(linea);
-    log_debug(logger, "Fin del archivo de query alcanzado");
-    return NULL;
-}
-
-void ir_a_linea(int numero_linea) {
-    if (interpreter_state->archivo_abierto == NULL) return;
-
-    // Volver al inicio del archivo
-    rewind(interpreter_state->archivo_abierto);
-
-    // Saltar las líneas hasta llegar a la deseada
-    char* linea = NULL;
-    size_t len = 0;
-
-    for (int i = 0; i < numero_linea; i++) {
-        if (getline(&linea, &len, interpreter_state->archivo_abierto) == -1) {
-            break; // Fin de archivo
-        }
-    }
-
-    if (linea) free(linea);
-}
-
-// ==================== EJECUCIÓN DE QUERIES ====================
-
-bool ejecutar_query_desde_archivo(char* path_archivo) {
-    if (!cargar_archivo_query(path_archivo)) {
-        return false;
-    }
-
-    log_info(logger, "Iniciando ejecución de query desde archivo: %s", path_archivo);
-
-    interpreter_state->pc = 0;
-    interpreter_state->ejecutando = true;
-
-    return ejecutar_query_desde_pc(0);
-}
-
-bool ejecutar_query_desde_pc(int pc_inicial) {
-    if (interpreter_state->archivo_abierto == NULL) {
-        log_error(logger, "No hay archivo de query cargado");
-        return false;
-    }
-
-    interpreter_state->pc = pc_inicial;
-    interpreter_state->ejecutando = true;
-
-    log_info(logger, "Ejecutando query desde PC: %d", pc_inicial);
-
-    while (interpreter_state->ejecutando) {
-        t_instruccion* instruccion = leer_siguiente_instruccion();
-
-        if (instruccion == NULL) {
-            // Fin de archivo o error
-            break;
-        }
-
-        log_debug(logger, "Ejecutando instrucción PC %d: %s",
-                 interpreter_state->pc,
-                 obtener_nombre_instruccion(instruccion->tipo));
-
-        if (!ejecutar_instruccion(instruccion)) {
-            log_error(logger, "Error al ejecutar instrucción en PC %d",
-                     interpreter_state->pc);
-            liberar_instruccion(instruccion);
-            interpreter_state->ejecutando = false;
-            return false;
-        }
-
-        liberar_instruccion(instruccion);
-        interpreter_state->pc++;
-
-        // Verificar si se debe pausar la ejecución (por desalojo, etc.)
-        if (!interpreter_state->ejecutando) {
-            log_info(logger, "Ejecución pausada en PC %d", interpreter_state->pc);
-            return true; // Pausado, no error
-        }
-    }
-
-    interpreter_state->ejecutando = false;
-    log_info(logger, "Query ejecutada completamente");
-
-    return true;
-}
-
-// ==================== CONTROL DE EJECUCIÓN ====================
-
-void pausar_ejecucion() {
-    if (interpreter_state != NULL) {
-        interpreter_state->ejecutando = false;
-        log_info(logger, "Ejecución pausada en PC %d", interpreter_state->pc);
-    }
-}
-
-void reanudar_ejecucion() {
-    if (interpreter_state != NULL && interpreter_state->archivo_abierto != NULL) {
-        log_info(logger, "Reanudando ejecución desde PC %d", interpreter_state->pc);
-        interpreter_state->ejecutando = true;
-        ejecutar_query_desde_pc(interpreter_state->pc);
-    }
-}
-
-void detener_ejecucion() {
-    if (interpreter_state != NULL) {
-        interpreter_state->ejecutando = false;
-        cerrar_archivo_query();
-        log_info(logger, "Ejecución detenida completamente");
-    }
-}
-
-int obtener_pc_actual() {
-    return interpreter_state ? interpreter_state->pc : -1;
-}
-
-bool esta_ejecutando() {
-    return interpreter_state ? interpreter_state->ejecutando : false;
-}
+// Variables globales
+bool desalojo_pendiente = false;
 
 // ==================== PARSING DE INSTRUCCIONES ====================
+
+bool parsear_archivo_tag(char* archivo_tag, char** archivo, char** tag) {
+    char** partes = string_split(archivo_tag, ":");
+    if (partes[0] != NULL) {
+        *archivo = string_duplicate(partes[0]);
+    } else {
+        *archivo = NULL;
+    }
+    if (partes[1] != NULL) {
+        *tag = string_duplicate(partes[1]);
+    } else {
+        *tag = NULL;
+    }
+    string_array_destroy(partes);
+    return (*archivo != NULL && *tag != NULL);
+}
 
 t_instruccion* parsear_instruccion(char* linea) {
     char** tokens = string_split(linea, " ");
@@ -523,10 +249,102 @@ bool ejecutar_end(t_instruccion* instruccion) {
     // Notificar al Master que la query ha terminado
     bool resultado = notificar_end_query();
 
-    // Detener la ejecución del intérprete
-    detener_ejecucion();
-
     return resultado;
+}
+
+t_instruccion* leer_siguiente_instruccion(t_worker_query_execution* query) {
+    log_debug(logger, "Leyendo instrucción en PC %d del archivo %s",
+              query->program_counter, query->path_archivo);
+
+    // Construir la ruta completa usando PATH_QUERIES de la configuración
+    char* ruta_completa = malloc(512);
+    snprintf(ruta_completa, 512, "%s/%s", worker_config->path_queries, query->path_archivo);
+
+    log_debug(logger, "Intentando abrir archivo: %s", ruta_completa);
+
+    FILE* archivo = fopen(ruta_completa, "r");
+    if (archivo == NULL) {
+        log_error(logger, "No se pudo abrir el archivo de query: %s", ruta_completa);
+        free(ruta_completa);
+        return NULL;
+    }
+
+    char* linea = NULL;
+    size_t len = 0;
+    ssize_t read;
+
+    // Avanzar hasta la línea indicada por el PC en query
+    for (int i = 0; i < query->program_counter; i++) {
+        read = getline(&linea, &len, archivo);
+        if (read == -1) {
+            free(linea);
+            fclose(archivo);
+            free(ruta_completa);
+            log_debug(logger, "Fin del archivo de query alcanzado antes de la línea PC");
+            return NULL;
+        }
+    }
+
+    // Leer la línea actual (PC)
+    read = getline(&linea, &len, archivo);
+    if (read == -1) {
+        free(linea);
+        fclose(archivo);
+        free(ruta_completa);
+        log_debug(logger, "Fin del archivo de query alcanzado en PC %d", query->program_counter);
+        return NULL;
+    }
+
+    // Remover el salto de línea al final si existe
+    if (read > 0 && linea[read-1] == '\n') {
+        linea[read-1] = '\0';
+    }
+
+    log_debug(logger, "Línea leída: %s", linea);
+
+    t_instruccion* instruccion = parsear_instruccion(linea);
+    free(linea);
+    fclose(archivo);
+    free(ruta_completa);
+    return instruccion;
+}
+
+// =================== CICLO DE INSTRUCCIÓN PRINCIPAL ====================
+
+void ciclo_de_instruccion(t_worker_query_execution* query){
+    while(1){
+        // Obtener instruccion
+        t_instruccion* instruccion = leer_siguiente_instruccion(query);
+        if(instruccion == NULL){
+            log_info(logger, "Fin de la ejecución de la query ID %d", query->query_id);
+            break;
+        }
+
+        // Ejecutar instrucción
+        if(!ejecutar_instruccion(instruccion)){
+            log_error(logger, "Error al ejecutar instrucción en PC %d de la query ID %d",
+                      query->program_counter, query->query_id);
+            liberar_instruccion(instruccion);
+            break;
+        }
+
+        query->program_counter++;
+        liberar_instruccion(instruccion);
+
+        //Check desalojo pendiente
+        if(desalojo_pendiente){
+            log_info(logger, "Desalojo pendiente - pausando ejecución de la query ID %d en PC %d",
+                     query->query_id, query->program_counter);
+            // Notificar al Master del desalojo con el PC actual
+            if(!notificar_desalojo_query(query)){
+                log_error(logger, "Error al notificar desalojo de la query ID %d", query->query_id);
+            }
+            desalojo_pendiente = false;
+            break;
+        }
+
+    }
+
 }
 
 // ==================== FUNCIONES AUXILIARES ====================
@@ -846,6 +664,49 @@ bool solicitar_flush_archivo(char* archivo, char* tag) {
     return exito;
 }
 
+bool solicitar_commit_archivo(char* archivo, char* tag) {
+    log_debug(logger, "Enviando solicitud COMMIT al Storage: %s:%s", archivo, tag);
+
+    // Crear estructura y serializar
+    t_storage_file_op file_op;
+    file_op.archivo = archivo;
+    file_op.tag = tag;
+
+    char* payload;
+    size_t payload_size;
+    serialize_storage_file_op(&file_op, &payload, &payload_size);
+
+    // Crear y enviar packet
+    t_packet* packet = create_packet(STORAGE_COMMIT, payload_size, payload, NULL);
+
+    extern int socketStorage;
+    bool exito = false;
+
+    if (send_packet(socketStorage, packet)) {
+        // Esperar respuesta del Storage
+        t_packet* respuesta = malloc(sizeof(t_packet));
+        if (recv_packet(socketStorage, respuesta)) {
+            if (respuesta->op_code == OK) {
+                log_debug(logger, "COMMIT exitoso en Storage: %s:%s", archivo, tag);
+                exito = true;
+            } else {
+                log_error(logger, "Error en COMMIT - Storage respondió: %d", respuesta->op_code);
+            }
+            free(respuesta->payload);
+            free(respuesta);
+        } else {
+            log_error(logger, "Error al recibir respuesta de COMMIT del Storage");
+            free(respuesta);
+        }
+    } else {
+        log_error(logger, "Error al enviar COMMIT al Storage");
+    }
+
+    free(payload);
+    destroy_packet(packet);
+    return exito;
+}
+
 bool solicitar_delete_archivo(char* archivo, char* tag) {
     // TODO: Implementar comunicación real con Storage
     log_debug(logger, "Solicitando DELETE al Storage: %s:%s", archivo, tag);
@@ -853,9 +714,49 @@ bool solicitar_delete_archivo(char* archivo, char* tag) {
 }
 
 bool notificar_end_query() {
-    // La notificación real se hace en worker_conexion.c después de ejecutar_query_desde_archivo
-    log_info(logger, "Instrucción END ejecutada - Query terminada");
-    return true;
+    log_info(logger, "Instrucción END ejecutada - Notificando al Master que la query terminó");
+
+    // Obtener el query_id actual desde la query en ejecución
+    extern t_worker_query_execution* query_actual; // Definido en worker_conexion.c
+
+    if (query_actual == NULL) {
+        log_error(logger, "Error: No hay query actual para notificar END");
+        return false;
+    }
+
+    // Crear resultado final indicando que la query terminó
+    t_query_result resultado;
+    resultado.file_name = string_duplicate("QUERY_COMPLETED");
+    resultado.tag = string_duplicate("END");
+    resultado.datos = string_duplicate("Query execution completed");
+
+    // Serializar el resultado
+    char* payload;
+    size_t payload_size;
+    serialize_query_result(&resultado, &payload, &payload_size);
+
+    // Crear y enviar packet con WORKER_FINISHED
+    t_packet* packet = create_packet(WORKER_FINISHED, payload_size, payload, NULL);
+
+    bool exito = false;
+    extern int socketMaster; // Socket definido en worker_conexion.c
+
+    if (send_packet(socketMaster, packet)) {
+        log_info(logger, "## Worker notificó finalización de Query %d al Master", query_actual->query_id);
+        exito = true;
+    } else {
+        log_error(logger, "Error al notificar finalización de Query %d al Master", query_actual->query_id);
+        exito = false;
+    }
+
+    // Liberar memoria
+    free(resultado.file_name);
+    free(resultado.tag);
+    free(resultado.datos);
+    free(payload);
+    destroy_packet(packet);
+
+    return exito;
 }
 
 // ==================== COMUNICACIÓN CON MASTER ====================
@@ -896,18 +797,26 @@ bool enviar_datos_read_master(char* datos, int tamaño) {
     return exito;
 }
 
-bool parsear_archivo_tag(char* archivo_tag, char** archivo, char** tag) {
-    char** partes = string_split(archivo_tag, ":");
+bool notificar_desalojo_query(t_worker_query_execution* query){
+    log_debug(logger, "Notificando desalojo de la query ID %d en PC %d al Master", query->query_id, query->program_counter);
+    t_packet* packet;
+    t_worker_desalojo* desalojo = malloc(sizeof(t_worker_desalojo));
 
-    if (partes[0] == NULL || partes[1] == NULL) {
-        log_error(logger, "Formato de archivo:tag inválido: %s", archivo_tag);
-        string_array_destroy(partes);
-        return false;
-    }
+    desalojo->query_id = query->query_id;
+    desalojo->program_counter = query->program_counter;
 
-    *archivo = string_duplicate(partes[0]);
-    *tag = string_duplicate(partes[1]);
+    // Serializar la estructura
+    char* payload;
+    size_t payload_size;
+    serialize_worker_desalojo(desalojo, &payload, &payload_size);
 
-    string_array_destroy(partes);
-    return true;
+    // Crear y enviar el paquete
+    packet = create_packet(WORKER_DESALOJO, payload_size, payload, NULL);
+    bool exito = send_packet(socketMaster, packet);
+
+    // Liberar memoria
+    free(payload);
+    destroy_packet(packet);
+
+    return exito;
 }

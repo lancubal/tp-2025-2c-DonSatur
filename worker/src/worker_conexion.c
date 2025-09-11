@@ -6,8 +6,20 @@ typedef struct
     char *server_name;
 } t_procesar_conexion_args;
 
+// Variables globales de sockets
 int socketMaster = -1;
 int socketStorage = -1;
+
+// Variables para manejo de threads
+pthread_t hilo_comunicacion;
+pthread_t hilo_ejecucion;
+pthread_mutex_t mutex_ejecucion = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t cond_nueva_query = PTHREAD_COND_INITIALIZER;
+
+// Variables compartidas entre threads
+t_worker_query_execution* query_pendiente = NULL;
+t_worker_query_execution* query_actual = NULL; // Query en ejecución actual
+bool thread_ejecucion_activo = true;
 
 void iniciarConexiones()
 {
@@ -100,8 +112,21 @@ void iniciarConexiones()
     log_debug(logger, "Worker %s conectado exitosamente a STORAGE y MASTER", worker_id);
     log_debug(logger, "Worker %s listo para recibir y procesar queries", worker_id);
 
-    // Después de los handshakes exitosos, quedarse esperando mensajes del master
-    esperar_mensajes_master();
+    // Crear thread de ejecución de queries
+    if (pthread_create(&hilo_ejecucion, NULL, thread_ejecucion_queries, NULL) != 0) {
+        log_error(logger, "Error al crear thread de ejecución de queries");
+        exit(EXIT_FAILURE);
+    }
+
+    // Crear thread de comunicación con Master
+    if (pthread_create(&hilo_comunicacion, NULL, thread_comunicacion_master, NULL) != 0) {
+        log_error(logger, "Error al crear thread de comunicación con Master");
+        exit(EXIT_FAILURE);
+    }
+
+    // Esperar a que terminen los threads
+    pthread_join(hilo_comunicacion, NULL);
+    pthread_join(hilo_ejecucion, NULL);
 }
 
 /**
@@ -113,6 +138,16 @@ void iniciarConexiones()
 void fin_conexion()
 {
     log_debug(logger, "Iniciando proceso de desconexión del Worker %s", worker_id);
+
+    // Terminar thread de ejecución
+    pthread_mutex_lock(&mutex_ejecucion);
+    thread_ejecucion_activo = false;
+    pthread_cond_signal(&cond_nueva_query);
+    pthread_mutex_unlock(&mutex_ejecucion);
+
+    // Limpiar recursos de threading
+    pthread_mutex_destroy(&mutex_ejecucion);
+    pthread_cond_destroy(&cond_nueva_query);
 
     if (socketMaster != -1) {
         log_debug(logger, "Cerrando conexión con MASTER...");
@@ -130,6 +165,60 @@ void fin_conexion()
 
     log_debug(logger, "Worker %s desconectado exitosamente de todos los módulos", worker_id);
     return;
+}
+
+/**
+ * @brief Thread dedicado a la comunicación con el Master
+ * @param arg Argumentos del thread (no usado)
+ * @return NULL
+ */
+void* thread_comunicacion_master(void* arg) {
+    log_debug(logger, "Thread de comunicación con Master iniciado");
+    esperar_mensajes_master();
+    return NULL;
+}
+
+/**
+ * @brief Thread dedicado a la ejecución de queries
+ * @param arg Argumentos del thread (no usado)
+ * @return NULL
+ */
+void* thread_ejecucion_queries(void* arg) {
+    log_debug(logger, "Thread de ejecución de queries iniciado");
+
+    while (thread_ejecucion_activo) {
+        pthread_mutex_lock(&mutex_ejecucion);
+
+        // Esperar hasta que haya una query pendiente (query_pendiente != NULL)
+        while (query_pendiente == NULL && thread_ejecucion_activo) {
+            pthread_cond_wait(&cond_nueva_query, &mutex_ejecucion);
+        }
+
+        if (!thread_ejecucion_activo) {
+            pthread_mutex_unlock(&mutex_ejecucion);
+            break;
+        }
+
+        // Tomar la query pendiente y hacerla actual
+        query_actual = query_pendiente;
+        query_pendiente = NULL; // Limpiar para la siguiente query
+
+        pthread_mutex_unlock(&mutex_ejecucion);
+
+        // Log obligatorio: Inicio de ejecución
+        log_info(logger, "## Iniciando ejecución de Query - ID: %d, Archivo: %s, PC: %d",
+                query_actual->query_id, query_actual->path_archivo, query_actual->program_counter);
+
+        ciclo_de_instruccion(query_actual);
+
+        // Limpiar query actual y liberar memoria
+        free(query_actual->path_archivo);
+        free(query_actual);
+        query_actual = NULL;
+    }
+
+    log_debug(logger, "Thread de ejecución de queries terminado");
+    return NULL;
 }
 
 /**
@@ -163,16 +252,22 @@ void esperar_mensajes_master()
                         t_worker_query_execution* query_exec = malloc(sizeof(t_worker_query_execution));
                         deserialize_worker_query_execution((char*)packet->payload, packet->payload_size, query_exec);
 
-                        // Log obligatorio: Query asignada
-                        log_info(logger, "## Query asignada - ID: %d, Archivo: %s",
-                                query_exec->query_id, query_exec->path_archivo);
+                        // Log obligatorio: Query asignada con información de PC
+                        if (query_exec->program_counter > 0) {
+                            log_info(logger, "## Query reanudada - ID: %d, Archivo: %s, PC: %d",
+                                    query_exec->query_id, query_exec->path_archivo, query_exec->program_counter);
+                        } else {
+                            log_info(logger, "## Query asignada - ID: %d, Archivo: %s, PC: %d (nueva)",
+                                    query_exec->query_id, query_exec->path_archivo, query_exec->program_counter);
+                        }
 
-                        // Procesar la ejecución de la query
-                        procesar_ejecucion_query(query_exec);
+                        // Delegar query al thread de ejecución dedicado
+                        pthread_mutex_lock(&mutex_ejecucion);
+                        query_pendiente = query_exec;
+                        pthread_cond_signal(&cond_nueva_query);
+                        pthread_mutex_unlock(&mutex_ejecucion);
 
-                        // Liberar memoria
-                        free(query_exec->path_archivo);
-                        free(query_exec);
+                        log_debug(logger, "Query delegada al thread de ejecución");
                     } else {
                         log_error(logger, "Error: Información de query vacía recibida del MASTER");
                     }
@@ -181,10 +276,27 @@ void esperar_mensajes_master()
 
                 case WORKER_CANCEL:
                     log_warning(logger, "## Solicitud de cancelación/desalojo recibida del MASTER");
-                    // Pausar la ejecución actual
-                    pausar_ejecucion();
+                    /// TODO: Implementar cancelacion (por desconeccion de query)
                     log_info(logger, "Query pausada por solicitud de desalojo");
                     break;
+
+                case WORKER_DESALOJAR:
+                {
+                    log_info(logger, "## Solicitud de desalojo con PC recibida del MASTER");
+
+                    // Deserializar request
+                    t_worker_desalojar_request desalojar_req;
+                    deserialize_worker_desalojar_request((char*)packet->payload, packet->payload_size, &desalojar_req);
+
+                    log_info(logger, "## Solicitud de desalojo para Query ID: %d", desalojar_req.query_id);
+
+                    // Marcar desalojo pendiente - será verificado en el ciclo de instrucción
+                    desalojo_pendiente = true;
+
+                    log_debug(logger, "Desalojo marcado como pendiente para Query %d", desalojar_req.query_id);
+
+                    break;
+                }
 
                 case ERROR_OP:
                     log_error(logger, "Error recibido del MASTER - cerrando conexión");
@@ -211,30 +323,19 @@ void esperar_mensajes_master()
 
 /**
  * @brief Procesa la ejecución de una query asignada por el Master
- * @param query_exec Información de la query a ejecutar
+ * @param query_exec Información de la query a ejecutar (incluye PC)
  */
 void procesar_ejecucion_query(t_worker_query_execution* query_exec) {
-    log_debug(logger, "Iniciando procesamiento de Query ID: %d", query_exec->query_id);
+    log_debug(logger, "Iniciando procesamiento de Query ID: %d con PC: %d", query_exec->query_id, query_exec->program_counter);
 
     // Log obligatorio: Inicio de ejecución
-    log_info(logger, "## Iniciando ejecución de Query - ID: %d, Archivo: %s",
-             query_exec->query_id, query_exec->path_archivo);
+    log_info(logger, "## Iniciando ejecución de Query - ID: %d, Archivo: %s, PC: %d",
+             query_exec->query_id, query_exec->path_archivo, query_exec->program_counter);
 
-    // Ejecutar la query usando el intérprete
-    bool resultado = ejecutar_query_desde_archivo(query_exec->path_archivo);
+    // Ejecutar usando el ciclo de instrucción
+    ciclo_de_instruccion(query_exec);
 
-    if (resultado) {
-        // Log obligatorio: Query completada exitosamente
-        log_info(logger, "## Query completada exitosamente - ID: %d", query_exec->query_id);
-        log_debug(logger, "Query ID %d ejecutada exitosamente", query_exec->query_id);
-    } else {
-        // Log obligatorio: Query falló
-        log_info(logger, "## Query falló durante la ejecución - ID: %d", query_exec->query_id);
-        log_error(logger, "Error al ejecutar Query ID %d desde archivo: %s",
-                 query_exec->query_id, query_exec->path_archivo);
-    }
-
-    // Notificar al Master que la query terminó
+    // Cuando el ciclo termina, notificar al master
     notificar_query_terminada(query_exec->query_id);
 }
 
@@ -278,4 +379,35 @@ void notificar_query_terminada(int query_id) {
     free(resultado_final);
     free(serialized_result);
     destroy_packet(packet);
+}
+
+/**
+ * @brief Envía respuesta PC al Master cuando se completa el desalojo
+ * @param query_id ID de la query desalojada
+ * @param pc Program counter final
+ */
+void enviar_respuesta_pc_desalojo(int query_id, int pc) {
+    t_worker_pc_response pc_response = {
+        .query_id = query_id,
+        .program_counter = pc,
+        .success = true
+    };
+
+    char* payload;
+    size_t payload_size;
+    serialize_worker_pc_response(&pc_response, &payload, &payload_size);
+
+    t_packet* response_packet = create_packet(WORKER_PC_RESPONSE,
+                                            payload_size,
+                                            payload,
+                                            NULL);
+
+    if (send_packet(socketMaster, response_packet)) {
+        log_info(logger, "Query %d desalojada completamente, PC %d enviado al master", query_id, pc);
+    } else {
+        log_error(logger, "Error enviando respuesta PC para Query %d desalojada", query_id);
+    }
+
+    destroy_packet(response_packet);
+    free(payload);
 }

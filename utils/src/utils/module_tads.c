@@ -156,7 +156,8 @@ void serialize_worker_query_execution(t_worker_query_execution* query_exec, char
 
     *size = sizeof(int) +               // query_id
             sizeof(size_t) +            // Tamaño del string path_archivo
-            path_len;                   // String path_archivo
+            path_len +                  // String path_archivo
+            sizeof(int);                // program_counter
 
     *buffer = malloc(*size);
     size_t offset = 0;
@@ -169,6 +170,10 @@ void serialize_worker_query_execution(t_worker_query_execution* query_exec, char
     memcpy(*buffer + offset, &path_len, sizeof(size_t));
     offset += sizeof(size_t);
     memcpy(*buffer + offset, query_exec->path_archivo, path_len);
+    offset += path_len;
+
+    // Serializar program_counter
+    memcpy(*buffer + offset, &query_exec->program_counter, sizeof(int));
 }
 
 void deserialize_worker_query_execution(char* buffer, size_t size, t_worker_query_execution* query_exec) {
@@ -185,6 +190,10 @@ void deserialize_worker_query_execution(char* buffer, size_t size, t_worker_quer
 
     query_exec->path_archivo = malloc(path_len);
     memcpy(query_exec->path_archivo, buffer + offset, path_len);
+    offset += path_len;
+
+    // Deserializar program_counter
+    memcpy(&query_exec->program_counter, buffer + offset, sizeof(int));
 }
 
 void serialize_storage_create(t_storage_create* create_op, char** buffer, size_t* size) {
@@ -475,4 +484,86 @@ void deserialize_storage_file_op(char* buffer, size_t size, t_storage_file_op* f
     offset += sizeof(size_t);
     file_op->tag = malloc(tag_len);
     memcpy(file_op->tag, buffer + offset, tag_len);
+}
+
+void serialize_worker_desalojo(t_worker_desalojo* desalojo, char** buffer, size_t* size) {
+    *size = sizeof(int) + sizeof(int);  // query_id + program_counter
+    *buffer = malloc(*size);
+    size_t offset = 0;
+
+    // Serializar query_id
+    memcpy(*buffer + offset, &desalojo->query_id, sizeof(int));
+    offset += sizeof(int);
+
+    // Serializar program_counter
+    memcpy(*buffer + offset, &desalojo->program_counter, sizeof(int));
+}
+
+void deserialize_worker_desalojo(char* buffer, size_t size, t_worker_desalojo* desalojo) {
+    size_t offset = 0;
+
+    // Deserializar query_id
+    memcpy(&desalojo->query_id, buffer + offset, sizeof(int));
+    offset += sizeof(int);
+
+    // Deserializar program_counter
+    memcpy(&desalojo->program_counter, buffer + offset, sizeof(int));
+}
+
+void serialize_worker_finished(t_worker_finished* finished, char** buffer, size_t* size) {
+    *size = sizeof(int);  // query_id
+    *buffer = malloc(*size);
+
+    // Serializar query_id
+    memcpy(*buffer, &finished->query_id, sizeof(int));
+}
+
+void deserialize_worker_finished(char* buffer, size_t size, t_worker_finished* finished) {
+    // Deserializar query_id
+    memcpy(&finished->query_id, buffer, sizeof(int));
+}
+
+void serialize_worker_desalojar_request(t_worker_desalojar_request* request, char** buffer, size_t* size) {
+    *size = sizeof(int);  // query_id
+    *buffer = malloc(*size);
+
+    // Serializar query_id
+    memcpy(*buffer, &request->query_id, sizeof(int));
+}
+
+void deserialize_worker_desalojar_request(char* buffer, size_t size, t_worker_desalojar_request* request) {
+    // Deserializar query_id
+    memcpy(&request->query_id, buffer, sizeof(int));
+}
+
+void serialize_worker_pc_response(t_worker_pc_response* response, char** buffer, size_t* size) {
+    *size = sizeof(int) + sizeof(int) + sizeof(bool);  // query_id + program_counter + success
+    *buffer = malloc(*size);
+    size_t offset = 0;
+
+    // Serializar query_id
+    memcpy(*buffer + offset, &response->query_id, sizeof(int));
+    offset += sizeof(int);
+
+    // Serializar program_counter
+    memcpy(*buffer + offset, &response->program_counter, sizeof(int));
+    offset += sizeof(int);
+
+    // Serializar success
+    memcpy(*buffer + offset, &response->success, sizeof(bool));
+}
+
+void deserialize_worker_pc_response(char* buffer, size_t size, t_worker_pc_response* response) {
+    size_t offset = 0;
+
+    // Deserializar query_id
+    memcpy(&response->query_id, buffer + offset, sizeof(int));
+    offset += sizeof(int);
+
+    // Deserializar program_counter
+    memcpy(&response->program_counter, buffer + offset, sizeof(int));
+    offset += sizeof(int);
+
+    // Deserializar success
+    memcpy(&response->success, buffer + offset, sizeof(bool));
 }

@@ -14,12 +14,14 @@
 #include <time.h>
 #include <limits.h>
 #include <unistd.h>
+#include <sockets/protocol.h>
 
-// Estados de las queries
+// Estados posibles de una query
 typedef enum {
     QUERY_READY,    // En cola esperando ser asignada
     QUERY_EXEC,     // Ejecutándose en un worker
-    QUERY_EXIT      // Terminada o cancelada
+    QUERY_EXIT,      // Terminada o cancelada
+    QUERY_DESALOJANDO // En proceso de desalojo (esperando PC)
 } t_query_estado;
 
 // Estructura para almacenar información de una query conectada
@@ -87,11 +89,14 @@ void marcar_worker_ocupado(int worker_socket_fd);
 bool requiere_desalojo(t_query_conectada* query_nueva);
 t_query_conectada* obtener_query_menor_prioridad_ejecutando();
 void desalojar_query(t_query_conectada* query_a_desalojar);
+void completar_desalojo_query(int query_id, int program_counter, int worker_socket_fd);
 void aplicar_aging();
 
 // Funciones auxiliares para asignación
 void asignar_query_a_worker(t_query_conectada* query, t_worker_conectado* worker);
 t_query_conectada* buscar_query_por_socket(int socket_fd);
 void enviar_query_a_worker(t_worker_conectado* worker, t_query_conectada* query);
+
+char* estados_query_to_string(t_query_estado estado);
 
 #endif // MASTER_PLANIFICACION_H

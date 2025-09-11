@@ -45,6 +45,14 @@ const char *op_code_to_string(OP_CODES op_code)
         return "WORKER_FINISHED";
     case WORKER_CANCEL:
         return "WORKER_CANCEL";
+    case WORKER_DESALOJAR:
+        return "WORKER_DESALOJAR";
+    case WORKER_PC_RESPONSE:
+        return "WORKER_PC_RESPONSE";
+    case WORKER_RESUME:
+        return "WORKER_RESUME";
+    case WORKER_DESALOJO:
+        return "WORKER_DESALOJO";
     case ERROR_OP:
         return "ERROR_OP";
     default:

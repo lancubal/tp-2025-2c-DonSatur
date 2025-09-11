@@ -1,6 +1,6 @@
 #include <worker_config.h>
 #include "worker_conexion.h"
-#include "worker_interpreter.h"
+#include "ciclo_de_instruccion.h"
 #include "worker_memoria.h"
 #include <utils/config.h>
 #include <utils/logger.h>
@@ -34,7 +34,7 @@ int main(int argc, char *argv[])
         exit(EXIT_FAILURE);
     }
 
-    // Iniciar el logger 
+    // Iniciar el logger
     char log_filename[64];
     snprintf(log_filename, sizeof(log_filename), "worker_%s.log", worker_id);
     t_log_level log_level = log_level_from_string(worker_config->log_level);
@@ -52,7 +52,6 @@ int main(int argc, char *argv[])
 
     // Inicializar memoria interna y intérprete
     inicializar_memoria();
-    inicializar_interpreter();
 
     // Iniciar conexiones con Storage y Master
     iniciarConexiones();
@@ -60,7 +59,6 @@ int main(int argc, char *argv[])
     log_info(logger, "=== FINALIZANDO WORKER %s ===", worker_id);
 
     // Finalizar componentes
-    finalizar_interpreter();
     finalizar_memoria();
     fin_conexion();
 

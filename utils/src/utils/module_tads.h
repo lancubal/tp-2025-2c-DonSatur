@@ -19,6 +19,7 @@ typedef struct {
 typedef struct {
     int query_id;
     char* path_archivo;
+    int program_counter;  
 } t_worker_query_execution;
 
 // Estructuras para operaciones de Storage
@@ -65,6 +66,26 @@ typedef struct {
     char* datos;        // Datos leídos
 } t_query_result;
 
+typedef struct {
+    int query_id;
+    int program_counter;
+} t_worker_desalojo;
+
+typedef struct {
+    int query_id;
+} t_worker_finished;
+
+// Estructuras para mensajes de desalojo
+typedef struct {
+    int query_id;
+} t_worker_desalojar_request;
+
+typedef struct {
+    int query_id;
+    int program_counter;
+    bool success;
+} t_worker_pc_response;
+
 // Funciones para serialización de query_info
 void serialize_query_info(t_query_info* query_info, char** buffer, size_t* size);
 void deserialize_query_info(char* buffer, size_t size, t_query_info* query_info);
@@ -95,5 +116,18 @@ void deserialize_storage_file_op(char* buffer, size_t size, t_storage_file_op* f
 // Funciones para serialización de query_result
 void serialize_query_result(t_query_result* query_result, char** buffer, size_t* size);
 void deserialize_query_result(char* buffer, size_t size, t_query_result* query_result);
+
+void serialize_worker_desalojo(t_worker_desalojo* desalojo, char** buffer, size_t* size);
+void deserialize_worker_desalojo(char* buffer, size_t size, t_worker_desalojo* desalojo);
+
+void serialize_worker_finished(t_worker_finished* finished, char** buffer, size_t* size);
+void deserialize_worker_finished(char* buffer, size_t size, t_worker_finished* finished);
+
+// Funciones para serialización de mensajes de desalojo
+void serialize_worker_desalojar_request(t_worker_desalojar_request* request, char** buffer, size_t* size);
+void deserialize_worker_desalojar_request(char* buffer, size_t size, t_worker_desalojar_request* request);
+
+void serialize_worker_pc_response(t_worker_pc_response* response, char** buffer, size_t* size);
+void deserialize_worker_pc_response(char* buffer, size_t size, t_worker_pc_response* response);
 
 #endif // MODULE_TADS_H

@@ -3,7 +3,6 @@
 
 #include "master_config.h"
 #include "master_planificacion.h"
-#include <utils/module_tads.h>
 
 #include <stdint.h>
 #include <stdbool.h>
@@ -16,6 +15,8 @@
 #include "sockets/client.h"
 #include <semaphore.h>
 #include <commons/collections/list.h>
+#include <utils/module_tads.h>
+
 
 
 // Variables globales para manejar las querys conectadas
