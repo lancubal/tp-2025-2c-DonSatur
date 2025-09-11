@@ -1,31 +1,111 @@
+/**
+ * @file worker_conexion.c
+ * @brief Implementación de la gestión de conexiones del Worker
+ *
+ * Este módulo se encarga de:
+ * - Establecimiento de conexiones con Master y Storage
+ * - Threading para separar comunicación y ejecución
+ * - Gestión del protocolo de handshake con ambos módulos
+ * - Procesamiento de mensajes y queries del Master
+ * - Manejo de desalojos y notificaciones de finalización
+ */
 #include "worker_conexion.h"
 
+/**
+ * @brief Estructura para pasar argumentos a threads de procesamiento de conexión
+ */
 typedef struct
 {
     int fd;
     char *server_name;
 } t_procesar_conexion_args;
 
-// Variables globales de sockets
+// ==================== VARIABLES GLOBALES ====================
+
+/** @brief Socket de conexión con el Master */
 int socketMaster = -1;
+
+/** @brief Socket de conexión con el Storage */
 int socketStorage = -1;
 
-// Variables para manejo de threads
+/** @brief Handle del thread de comunicación con Master */
 pthread_t hilo_comunicacion;
+
+/** @brief Handle del thread de ejecución de queries */
 pthread_t hilo_ejecucion;
+
+/** @brief Mutex para proteger variables compartidas entre threads */
 pthread_mutex_t mutex_ejecucion = PTHREAD_MUTEX_INITIALIZER;
+
+/** @brief Condición para señalar nueva query disponible */
 pthread_cond_t cond_nueva_query = PTHREAD_COND_INITIALIZER;
 
-// Variables compartidas entre threads
+/** @brief Query pendiente de ejecución */
 t_worker_query_execution* query_pendiente = NULL;
-t_worker_query_execution* query_actual = NULL; // Query en ejecución actual
+
+/** @brief Query actualmente en ejecución */
+t_worker_query_execution* query_actual = NULL;
+
+/** @brief Flag para controlar el ciclo de vida del thread de ejecución */
 bool thread_ejecucion_activo = true;
 
+// ==================== FUNCIONES AUXILIARES ====================
+
+/**
+ * @brief Realiza handshake con un módulo remoto
+ * @param socket Socket de conexión
+ * @param op_code Código de operación para el handshake
+ * @param module_name Nombre del módulo para logs
+ * @return true si el handshake fue exitoso, false en caso contrario
+ */
+bool realizar_handshake(int socket, OP_CODES op_code, const char* module_name) {
+    log_debug(logger, "Realizando handshake con %s...", module_name);
+
+    t_packet* packet = create_packet(op_code, strlen(worker_id) + 1, worker_id, NULL);
+    if (!send_packet(socket, packet)) {
+        log_error(logger, "ERROR: No se pudo enviar handshake al %s", module_name);
+        destroy_packet(packet);
+        return false;
+    }
+    destroy_packet(packet);
+
+    // Esperar respuesta
+    t_packet* respuesta = malloc(sizeof(t_packet));
+    if (recv_packet(socket, respuesta)) {
+        if (respuesta->op_code == OK) {
+            log_debug(logger, "Handshake con %s completado exitosamente", module_name);
+            free(respuesta->payload);
+            free(respuesta);
+            return true;
+        } else {
+            log_error(logger, "ERROR: Handshake con %s falló - código: %d", module_name, respuesta->op_code);
+            free(respuesta->payload);
+            free(respuesta);
+            return false;
+        }
+    } else {
+        log_error(logger, "ERROR: No se recibió respuesta del %s", module_name);
+        free(respuesta);
+        return false;
+    }
+}
+
+// ==================== FUNCIONES DE INICIALIZACIÓN ====================
+
+/**
+ * @brief Establece conexiones con Storage y Master, e inicia los threads de trabajo
+ *
+ * Secuencia de inicialización:
+ * 1. Conexión y handshake con Storage
+ * 2. Conexión y handshake con Master
+ * 3. Creación de threads de ejecución y comunicación
+ * 4. Espera a que terminen ambos threads
+ */
 void iniciarConexiones()
 {
     log_debug(logger, "Iniciando proceso de conexión del Worker %s", worker_id);
 
-    // Primero conectarse al STORAGE
+    // Conectar con Storage
     log_debug(logger, "Conectando al módulo STORAGE en %s:%s...",
              worker_config->ip_storage, worker_config->puerto_storage);
 
@@ -37,37 +117,11 @@ void iniciarConexiones()
     }
     log_debug(logger, "Conexión con STORAGE establecida exitosamente");
 
-    // Realizar handshake con STORAGE
-    log_debug(logger, "Realizando handshake con STORAGE...");
-    t_packet* packet = create_packet(STORAGE_HANDSHAKE, strlen(worker_id) + 1, worker_id, NULL);
-
-    if (!send_packet(socketStorage, packet)) {
-        log_error(logger, "ERROR: No se pudo enviar handshake al STORAGE");
-        destroy_packet(packet);
-        exit(EXIT_FAILURE);
-    }
-    destroy_packet(packet);
-
-    // Esperar respuesta del STORAGE
-    t_packet* respuesta = malloc(sizeof(t_packet));
-    if (recv_packet(socketStorage, respuesta)) {
-        if (respuesta->op_code == OK) {
-            log_debug(logger, "Handshake con STORAGE completado exitosamente");
-        } else {
-            log_error(logger, "ERROR: Handshake con STORAGE falló - código: %d", respuesta->op_code);
-            free(respuesta->payload);
-            free(respuesta);
-            exit(EXIT_FAILURE);
-        }
-        free(respuesta->payload);
-        free(respuesta);
-    } else {
-        log_error(logger, "ERROR: No se recibió respuesta del STORAGE");
-        free(respuesta);
+    if (!realizar_handshake(socketStorage, STORAGE_HANDSHAKE, "STORAGE")) {
         exit(EXIT_FAILURE);
     }
 
-    // Luego conectarse al MASTER
+    // Conectar con Master
     log_debug(logger, "Conectando al módulo MASTER en %s:%s...",
              worker_config->ip_master, worker_config->puerto_master);
 
@@ -79,46 +133,19 @@ void iniciarConexiones()
     }
     log_debug(logger, "Conexión con MASTER establecida exitosamente");
 
-    // Realizar handshake con MASTER enviando el ID del worker
-    log_debug(logger, "Realizando handshake con MASTER (enviando Worker ID: %s)...", worker_id);
-    packet = create_packet(WORKER_HANDSHAKE, strlen(worker_id) + 1, worker_id, NULL);
-
-    if (!send_packet(socketMaster, packet)) {
-        log_error(logger, "ERROR: No se pudo enviar handshake al MASTER");
-        destroy_packet(packet);
-        exit(EXIT_FAILURE);
-    }
-    destroy_packet(packet);
-
-    // Esperar respuesta del MASTER
-    respuesta = malloc(sizeof(t_packet));
-    if (recv_packet(socketMaster, respuesta)) {
-        if (respuesta->op_code == OK) {
-            log_debug(logger, "Handshake con MASTER completado exitosamente - Worker %s registrado", worker_id);
-        } else {
-            log_error(logger, "ERROR: Handshake con MASTER falló - código: %d", respuesta->op_code);
-            free(respuesta->payload);
-            free(respuesta);
-            exit(EXIT_FAILURE);
-        }
-        free(respuesta->payload);
-        free(respuesta);
-    } else {
-        log_error(logger, "ERROR: No se recibió respuesta del MASTER");
-        free(respuesta);
+    if (!realizar_handshake(socketMaster, WORKER_HANDSHAKE, "MASTER")) {
         exit(EXIT_FAILURE);
     }
 
     log_debug(logger, "Worker %s conectado exitosamente a STORAGE y MASTER", worker_id);
     log_debug(logger, "Worker %s listo para recibir y procesar queries", worker_id);
 
-    // Crear thread de ejecución de queries
+    // Crear threads de trabajo
     if (pthread_create(&hilo_ejecucion, NULL, thread_ejecucion_queries, NULL) != 0) {
         log_error(logger, "Error al crear thread de ejecución de queries");
         exit(EXIT_FAILURE);
     }
 
-    // Crear thread de comunicación con Master
     if (pthread_create(&hilo_comunicacion, NULL, thread_comunicacion_master, NULL) != 0) {
         log_error(logger, "Error al crear thread de comunicación con Master");
         exit(EXIT_FAILURE);
@@ -129,11 +156,15 @@ void iniciarConexiones()
     pthread_join(hilo_ejecucion, NULL);
 }
 
+// ==================== FUNCIONES DE FINALIZACIÓN ====================
+
 /**
- * @brief Finaliza todas las conexiones y libera los recursos utilizados.
+ * @brief Finaliza todas las conexiones y libera los recursos utilizados
  *
- * Esta función se encarga de desconectar los sockets de servidor del Master y Storage
- * y liberar los recursos utilizados por el logger.
+ * Secuencia de finalización:
+ * 1. Termina el thread de ejecución de queries
+ * 2. Destruye los mutex y variables de condición
+ * 3. Cierra las conexiones con Master y Storage
  */
 void fin_conexion()
 {
@@ -167,8 +198,14 @@ void fin_conexion()
     return;
 }
 
+// ==================== FUNCIONES DE THREADING ====================
+
 /**
  * @brief Thread dedicado a la comunicación con el Master
+ *
+ * Este thread se encarga de recibir y procesar todos los mensajes
+ * provenientes del Master, incluyendo asignación de queries y desalojos.
+ *
  * @param arg Argumentos del thread (no usado)
  * @return NULL
  */
@@ -180,6 +217,10 @@ void* thread_comunicacion_master(void* arg) {
 
 /**
  * @brief Thread dedicado a la ejecución de queries
+ *
+ * Este thread espera queries asignadas por el thread de comunicación
+ * y las ejecuta secuencialmente usando el ciclo de instrucciones.
+ *
  * @param arg Argumentos del thread (no usado)
  * @return NULL
  */
@@ -221,11 +262,17 @@ void* thread_ejecucion_queries(void* arg) {
     return NULL;
 }
 
+// ==================== FUNCIONES DE COMUNICACIÓN ====================
+
 /**
- * @brief Espera y procesa mensajes del módulo master.
+ * @brief Espera y procesa mensajes del módulo Master
  *
  * Esta función mantiene la conexión activa y procesa los mensajes
- * que llegan desde el módulo master después de los handshakes.
+ * que llegan desde el módulo Master, incluyendo:
+ * - WORKER_EXECUTE_QUERY: Asignación de queries nuevas o reanudadas
+ * - WORKER_CANCEL: Cancelación de queries (no implementado)
+ * - WORKER_DESALOJAR: Solicitudes de desalojo con PC
+ * - ERROR_OP: Errores que requieren cerrar la conexión
  */
 void esperar_mensajes_master()
 {
@@ -253,13 +300,11 @@ void esperar_mensajes_master()
                         deserialize_worker_query_execution((char*)packet->payload, packet->payload_size, query_exec);
 
                         // Log obligatorio: Query asignada con información de PC
-                        if (query_exec->program_counter > 0) {
-                            log_info(logger, "## Query reanudada - ID: %d, Archivo: %s, PC: %d",
-                                    query_exec->query_id, query_exec->path_archivo, query_exec->program_counter);
-                        } else {
-                            log_info(logger, "## Query asignada - ID: %d, Archivo: %s, PC: %d (nueva)",
-                                    query_exec->query_id, query_exec->path_archivo, query_exec->program_counter);
-                        }
+                        const char* query_type = (query_exec->program_counter > 0) ? "reanudada" : "asignada";
+                        const char* query_status = (query_exec->program_counter > 0) ? "" : " (nueva)";
+                        log_info(logger, "## Query %s - ID: %d, Archivo: %s, PC: %d%s",
+                                query_type, query_exec->query_id, query_exec->path_archivo,
+                                query_exec->program_counter, query_status);
 
                         // Delegar query al thread de ejecución dedicado
                         pthread_mutex_lock(&mutex_ejecucion);
@@ -300,8 +345,7 @@ void esperar_mensajes_master()
 
                 case ERROR_OP:
                     log_error(logger, "Error recibido del MASTER - cerrando conexión");
-                    free(packet->payload);
-                    free(packet);
+                    liberar_packet(packet);
                     return;
 
                 default:
@@ -309,11 +353,10 @@ void esperar_mensajes_master()
                     break;
             }
 
-            free(packet->payload);
-            free(packet);
+            liberar_packet(packet);
         } else {
             log_warning(logger, "Conexión con MASTER perdida o error al recibir mensaje");
-            free(packet);
+            liberar_packet(packet);
             break;
         }
     }
@@ -321,65 +364,7 @@ void esperar_mensajes_master()
     log_debug(logger, "Worker %s finalizando espera de mensajes del MASTER", worker_id);
 }
 
-/**
- * @brief Procesa la ejecución de una query asignada por el Master
- * @param query_exec Información de la query a ejecutar (incluye PC)
- */
-void procesar_ejecucion_query(t_worker_query_execution* query_exec) {
-    log_debug(logger, "Iniciando procesamiento de Query ID: %d con PC: %d", query_exec->query_id, query_exec->program_counter);
-
-    // Log obligatorio: Inicio de ejecución
-    log_info(logger, "## Iniciando ejecución de Query - ID: %d, Archivo: %s, PC: %d",
-             query_exec->query_id, query_exec->path_archivo, query_exec->program_counter);
-
-    // Ejecutar usando el ciclo de instrucción
-    ciclo_de_instruccion(query_exec);
-
-    // Cuando el ciclo termina, notificar al master
-    notificar_query_terminada(query_exec->query_id);
-}
-
-/**
- * @brief Notifica al Master que una query ha terminado
- * @param query_id ID de la query que terminó
- */
-void notificar_query_terminada(int query_id) {
-    log_debug(logger, "Notificando al MASTER que Query ID %d ha terminado", query_id);
-
-    // Crear un resultado final de la query
-    t_query_result* resultado_final = malloc(sizeof(t_query_result));
-    resultado_final->file_name = string_duplicate("QUERY_COMPLETED");
-    resultado_final->tag = string_duplicate("FINAL");
-
-    // Crear mensaje de finalización
-    char mensaje_final[256];
-    snprintf(mensaje_final, sizeof(mensaje_final), "Query %d completada exitosamente por Worker %s", query_id, worker_id);
-    resultado_final->datos = string_duplicate(mensaje_final);
-
-    // Serializar el resultado final
-    char* serialized_result;
-    size_t serialized_size;
-    serialize_query_result(resultado_final, &serialized_result, &serialized_size);
-
-    // Crear packet con el resultado serializado
-    t_packet* packet = create_packet(WORKER_FINISHED, serialized_size, serialized_result, NULL);
-
-    if (!send_packet(socketMaster, packet)) {
-        log_error(logger, "Error al notificar finalización de Query ID %d al MASTER", query_id);
-    } else {
-        // Log obligatorio: Notificación enviada
-        log_info(logger, "## Notificación de finalización enviada al MASTER - Query ID: %d", query_id);
-        log_debug(logger, "Finalización de Query ID %d notificada exitosamente al MASTER", query_id);
-    }
-
-    // Liberar recursos
-    free(resultado_final->file_name);
-    free(resultado_final->tag);
-    free(resultado_final->datos);
-    free(resultado_final);
-    free(serialized_result);
-    destroy_packet(packet);
-}
+// ==================== FUNCIONES DE DESALOJO ====================
 
 /**
  * @brief Envía respuesta PC al Master cuando se completa el desalojo

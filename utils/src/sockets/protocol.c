@@ -203,3 +203,16 @@ void loggear_mensaje_recibido(OP_CODES op_code)
 {
     log_debug(logger, "Mensaje recibido: %s", op_code_to_string(op_code));
 }
+
+/**
+ * @brief Libera la memoria de un packet y su payload de forma segura
+ * @param packet Packet a liberar (puede ser NULL)
+ */
+void liberar_packet(t_packet* packet) {
+    if (packet != NULL) {
+        if (packet->payload != NULL) {
+            free(packet->payload);
+        }
+        free(packet);
+    }
+}

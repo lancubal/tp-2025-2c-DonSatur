@@ -1,31 +1,81 @@
+/**
+ * @file master_conexion.c
+ * @brief Sistema de conexiones y comunicaciones del módulo Master
+ * @date 2025
+ *
+ * Este archivo implementa el sistema completo de gestión de conexiones del Master,
+ * incluyendo la comunicación con Query Controls y Workers, manejo de asignaciones
+ * y coordinación del flujo de mensajes bidireccional.
+ *
+ * Funcionalidades principales:
+ * - Gestión de conexiones entrantes de Query Controls y Workers
+ * - Manejo de listas thread-safe de queries, workers y asignaciones
+ * - Protocolo de comunicación bidireccional Master-Worker-Query
+ * - Gestión de desconexiones y cancelaciones de queries
+ * - Reenvío de mensajes entre Workers y Query Controls
+ * - Logs obligatorios del sistema según especificación
+ */
+
 #include "master_conexion.h"
 
+// ==================== ESTRUCTURAS AUXILIARES ====================
+
+/**
+ * @brief Estructura para argumentos de hilos de procesamiento de conexiones
+ */
 typedef struct
 {
     int fd;
     char *server_name;
 } t_procesar_conexion_args;
 
+// ==================== VARIABLES GLOBALES DE CONEXIÓN ====================
+
+/** @brief Socket del servidor Master */
 int masterSocket = -1;
 
-// Variables globales para manejar las querys conectadas
+// ==================== VARIABLES GLOBALES DE GESTIÓN DE LISTAS ====================
+
+/** @brief Lista de queries conectadas al sistema */
 t_list* lista_querys_conectadas = NULL;
+/** @brief Mutex para protección thread-safe de lista de queries */
 pthread_mutex_t mutex_lista_querys = PTHREAD_MUTEX_INITIALIZER;
+/** @brief Contador incremental para IDs únicos de queries */
 int next_query_id = 1;
 
-// Variables globales para manejar los workers conectados
+/** @brief Lista de workers conectados al sistema */
 t_list* lista_workers_conectados = NULL;
+/** @brief Mutex para protección thread-safe de lista de workers */
 pthread_mutex_t mutex_lista_workers = PTHREAD_MUTEX_INITIALIZER;
+/** @brief Contador incremental para números únicos de workers */
 int next_worker_numero = 1;
 
-// Variables globales para manejar las asignaciones query-worker
+/** @brief Lista de asignaciones activas query-worker */
 t_list* lista_asignaciones = NULL;
+/** @brief Mutex para protección thread-safe de lista de asignaciones */
 pthread_mutex_t mutex_asignaciones = PTHREAD_MUTEX_INITIALIZER;
 
-// Funciones para manejar la lista de querys
+// ==================== FUNCIONES DE GESTIÓN DE QUERIES ====================
+/**
+ * @brief Inicializa la lista de queries conectadas
+ *
+ * Crea la lista que contendrá todas las queries que se conecten al sistema.
+ * Esta función debe ser llamada antes de aceptar conexiones de Query Controls.
+ */
 void inicializar_lista_querys() {
     lista_querys_conectadas = list_create();
 }
+
+/**
+ * @brief Agrega una nueva query al sistema y la registra para planificación
+ * @param socket_fd Socket file descriptor de la conexión con Query Control
+ * @param archivo_query Nombre del archivo de query a ejecutar
+ * @param prioridad Prioridad de la query (0 = mayor prioridad)
+ * @return Puntero a la query conectada creada
+ *
+ * Esta función registra una nueva query en el sistema, realiza verificación
+ * de desalojo preemptivo si es necesario y notifica al planificador.
+ */
 
 t_query_conectada* agregar_query_conectada(int socket_fd, char* archivo_query, int prioridad) {
     pthread_mutex_lock(&mutex_lista_querys);
@@ -146,10 +196,26 @@ void liberar_lista_querys() {
     pthread_mutex_unlock(&mutex_lista_querys);
 }
 
-// Funciones para manejar la lista de workers
+// ==================== FUNCIONES DE GESTIÓN DE WORKERS ====================
+
+/**
+ * @brief Inicializa la lista de workers conectados
+ *
+ * Crea la lista que contendrá todos los workers que se conecten al sistema.
+ * Esta función debe ser llamada antes de aceptar conexiones de Workers.
+ */
 void inicializar_lista_workers() {
     lista_workers_conectados = list_create();
 }
+
+/**
+ * @brief Agrega un nuevo worker al sistema y notifica al planificador
+ * @param socket_fd Socket file descriptor de la conexión con Worker
+ * @param worker_id Identificador único del worker
+ *
+ * Registra un nuevo worker como disponible y notifica al planificador
+ * para que pueda asignar queries pendientes.
+ */
 
 void agregar_worker_conectado(int socket_fd, char* worker_id) {
     pthread_mutex_lock(&mutex_lista_workers);
@@ -225,10 +291,26 @@ void liberar_lista_workers() {
     pthread_mutex_unlock(&mutex_lista_workers);
 }
 
-// Funciones para manejar asignaciones query-worker
+// ==================== FUNCIONES DE GESTIÓN DE ASIGNACIONES ====================
+
+/**
+ * @brief Inicializa la lista de asignaciones query-worker
+ *
+ * Crea la lista que mantendrá el mapeo entre queries y workers asignados.
+ * Esencial para el reenvío de mensajes y gestión de estados.
+ */
 void inicializar_asignaciones() {
     lista_asignaciones = list_create();
 }
+
+/**
+ * @brief Crea una nueva asignación entre una query y un worker
+ * @param query Puntero a la query a asignar
+ * @param worker Puntero al worker que ejecutará la query
+ *
+ * Registra la asignación para permitir el reenvío de mensajes bidireccional
+ * entre Query Control y Worker a través del Master.
+ */
 
 void asignar_query_a_worker(t_query_conectada* query, t_worker_conectado* worker) {
     pthread_mutex_lock(&mutex_asignaciones);
@@ -334,7 +416,16 @@ void liberar_asignaciones() {
     pthread_mutex_unlock(&mutex_asignaciones);
 }
 
-// Funciones para gestión de queries y reenvío de mensajes
+// ==================== FUNCIONES DE GESTIÓN DE COMUNICACIONES ====================
+
+/**
+ * @brief Notifica un error a una Query Control específica
+ * @param query_socket_fd Socket de la Query Control a notificar
+ * @param mensaje_error Mensaje descriptivo del error ocurrido
+ *
+ * Envía un paquete QUERY_ERROR con información del error,
+ * típicamente usado cuando un Worker se desconecta inesperadamente.
+ */
 void notificar_error_query(int query_socket_fd, char* mensaje_error) {
     log_info(logger, "Notificando error a Query (socket %d): %s", query_socket_fd, mensaje_error);
 
@@ -370,15 +461,18 @@ void notificar_error_query(int query_socket_fd, char* mensaje_error) {
     // serialized_error se libera con el packet
 }
 
+/**
+ * @brief Maneja la desconexión inesperada de un worker
+ * @param worker_socket_fd Socket del worker desconectado
+ *
+ * Gestiona la desconexión de un worker, notifica errores a queries afectadas,
+ * actualiza estados y registra logs obligatorios del sistema.
+ */
 void manejar_desconexion_worker(int worker_socket_fd) {
     // Buscar el worker para obtener su información antes de removerlo
     t_worker_conectado* worker = buscar_worker_por_socket(worker_socket_fd);
-    char* worker_id = NULL;
+    char* worker_id = worker ? string_duplicate(worker->worker_id) : NULL;
     int query_id_afectada = -1;
-
-    if (worker != NULL) {
-        worker_id = string_duplicate(worker->worker_id);
-    }
 
     // Buscar si el worker tenía una asignación activa
     t_query_worker_asignacion* asignacion = buscar_asignacion_por_worker(worker_socket_fd);
@@ -390,21 +484,18 @@ void manejar_desconexion_worker(int worker_socket_fd) {
 
         // Buscar la query afectada
         t_query_conectada* query_afectada = buscar_query_por_socket(asignacion->query_socket_fd);
-        if (query_afectada != NULL) {
-            // Solo marcar como EXIT si no está siendo desalojada
-            if (query_afectada->estado != QUERY_DESALOJANDO) {
-                // Cambiar estado de la query a EXIT
-                cambiar_estado_query(query_afectada, QUERY_EXIT);
+        if (query_afectada != NULL && query_afectada->estado != QUERY_DESALOJANDO) {
+            // Solo procesar si no está siendo desalojada
+            cambiar_estado_query(query_afectada, QUERY_EXIT);
 
-                // Notificar error al Query Control
-                char mensaje_error[256];
-                snprintf(mensaje_error, sizeof(mensaje_error),
-                        "Worker desconectado durante ejecución de Query %d", query_afectada->query_id);
-                notificar_error_query(asignacion->query_socket_fd, mensaje_error);
-            } else {
-                log_debug(logger, "Query %d está siendo desalojada, no se marca como EXIT por desconexión de worker",
-                         query_afectada->query_id);
-            }
+            // Notificar error al Query Control
+            char mensaje_error[256];
+            snprintf(mensaje_error, sizeof(mensaje_error),
+                    "Worker desconectado durante ejecución de Query %d", query_afectada->query_id);
+            notificar_error_query(asignacion->query_socket_fd, mensaje_error);
+        } else if (query_afectada != NULL) {
+            log_debug(logger, "Query %d está siendo desalojada, no se marca como EXIT por desconexión de worker",
+                     query_afectada->query_id);
         }
 
         // Remover la asignación
@@ -430,6 +521,13 @@ void manejar_desconexion_worker(int worker_socket_fd) {
         free(worker_id);
     }
 }
+/**
+ * @brief Maneja la desconexión de cualquier tipo de cliente (Query Control o Worker)
+ * @param cliente_socket Socket del cliente desconectado
+ *
+ * Identifica el tipo de cliente desconectado y delega el manejo específico.
+ * Registra logs obligatorios y mantiene la consistencia del sistema.
+ */
 void manejar_desconexion_cliente(int cliente_socket) {
     // Verificar si es una Query Control que se desconecta
     t_query_conectada* query = buscar_query_por_socket(cliente_socket);
@@ -481,6 +579,13 @@ void manejar_desconexion_cliente(int cliente_socket) {
     log_debug(logger, "Cliente desconocido desconectado del socket %d", cliente_socket);
 }
 
+/**
+ * @brief Maneja la cancelación de una query por desconexión del Query Control
+ * @param query Puntero a la query a cancelar
+ *
+ * Cancela una query según su estado actual: READY, EXEC o DESALOJANDO.
+ * Notifica al worker si es necesario y libera recursos apropiadamente.
+ */
 void manejar_cancelacion_query(t_query_conectada* query) {
 
     if (query == NULL) {
@@ -545,15 +650,20 @@ void manejar_cancelacion_query(t_query_conectada* query) {
 
 }
 
+/**
+ * @brief Notifica a un worker que debe desalojar la query actual
+ * @param worker_socket_fd Socket del worker que debe realizar el desalojo
+ * @param query Puntero a la query que debe ser desalojada
+ *
+ * Envía un mensaje de cancelación al worker para que termine la ejecución
+ * de la query actual y libere el worker para nuevas asignaciones.
+ */
 void notificar_desalojo_worker(int worker_socket_fd, t_query_conectada* query) {
     log_info(logger, "Notificando desalojo de Query %d al Worker (socket %d)",
              query->query_id, worker_socket_fd);
 
-    // TODO: Implementar protocolo específico para notificar desalojo
-    // Por ahora, enviamos un mensaje de cancelación
-
     t_packet* desalojo_packet = malloc(sizeof(t_packet));
-    desalojo_packet->op_code = WORKER_CANCEL; // Asumiendo que existe este código
+    desalojo_packet->op_code = WORKER_CANCEL;
     desalojo_packet->payload_size = sizeof(int);
     desalojo_packet->payload = malloc(sizeof(int));
     memcpy(desalojo_packet->payload, &(query->query_id), sizeof(int));
@@ -568,6 +678,14 @@ void notificar_desalojo_worker(int worker_socket_fd, t_query_conectada* query) {
     free(desalojo_packet);
 }
 
+/**
+ * @brief Envía una query a un worker específico para su ejecución
+ * @param worker Puntero al worker que ejecutará la query
+ * @param query Puntero a la query a ejecutar
+ *
+ * Serializa la información de la query y la envía al worker.
+ * Maneja tanto queries nuevas (PC=0) como reanudación tras desalojo (PC>0).
+ */
 void enviar_query_a_worker(t_worker_conectado* worker, t_query_conectada* query) {
     log_info(logger, "Enviando Query %d al Worker %s (socket %d) - Archivo: %s, PC: %d",
              query->query_id, worker->worker_id, worker->socket_fd, query->archivo_query, query->program_counter);
@@ -613,6 +731,14 @@ void enviar_query_a_worker(t_worker_conectado* worker, t_query_conectada* query)
     destroy_packet(query_packet);
 }
 
+/**
+ * @brief Reenvía un mensaje de worker a su query correspondiente
+ * @param worker_socket_fd Socket del worker que envía el mensaje
+ * @param mensaje Paquete a reenviar al Query Control
+ *
+ * Encuentra la asignación correspondiente y reenvía el mensaje al Query Control.
+ * Esencial para la comunicación bidireccional Master-Worker-Query.
+ */
 void reenviar_mensaje_a_query(int worker_socket_fd, t_packet* mensaje) {
     // Buscar la asignación para este worker
     t_query_worker_asignacion* asignacion = buscar_asignacion_por_worker(worker_socket_fd);
@@ -633,6 +759,14 @@ void reenviar_mensaje_a_query(int worker_socket_fd, t_packet* mensaje) {
     }
 }
 
+// ==================== FUNCIONES PRINCIPALES DEL SERVIDOR ====================
+
+/**
+ * @brief Inicializa todas las conexiones y servicios del Master
+ *
+ * Inicializa las listas de queries, workers y asignaciones,
+ * el sistema de planificación y el socket servidor del Master.
+ */
 void iniciarConexiones()
 {
     inicializar_lista_querys();
@@ -642,6 +776,13 @@ void iniciarConexiones()
     masterSocket = iniciarServerProceso(master_config->puerto_escucha, "Master");
 }
 
+/**
+ * @brief Procesa las conexiones entrantes en un hilo dedicado
+ * @param void_args Argumentos del hilo conteniendo socket y nombre del servidor
+ *
+ * Función principal de procesamiento de mensajes para cada cliente conectado.
+ * Maneja el protocolo completo de comunicación Master-Worker y Master-Query.
+ */
 void procesar_conexion(void *void_args)
 {
     // Convertimos los argumentos a su tipo correcto
@@ -665,7 +806,6 @@ void procesar_conexion(void *void_args)
 
         // Verificar si es un código de error que indica desconexión
         if (packet->op_code == ERROR_OP) {
-            log_trace(logger, "[TRACE] ERROR_OP recibido para socket %d", cliente_socket);
             log_debug(logger, "Cliente desconectado de %s...", server_name);
             free(packet->payload);
             free(packet);
@@ -681,8 +821,7 @@ void procesar_conexion(void *void_args)
             char* id = strdup((char*)packet->payload);
             log_info(logger, "WORKER HANDSHAKE '%s' conectando en socket: %d", id, cliente_socket);
 
-            // Agregar el worker a la lista de workers conectados
-            // Esto automáticamente notificará al planificador para replanificar queries pendientes
+            // Agregar el worker a la lista y notificar al planificador
             agregar_worker_conectado(cliente_socket, id);
 
             log_info(logger, "Worker '%s' conectado exitosamente - el planificador replanificará queries pendientes", id);
@@ -703,10 +842,13 @@ void procesar_conexion(void *void_args)
         {
             t_query_info* query_info = malloc(sizeof(t_query_info));
             deserialize_query_info((char*)packet->payload, packet->payload_size, query_info);
-            log_debug(logger, "QUERY '%s' con prioridad %d conectando en socket: %d", query_info->archivo_query, query_info->prioridad, cliente_socket);
+            log_debug(logger, "QUERY '%s' con prioridad %d conectando en socket: %d",
+                     query_info->archivo_query, query_info->prioridad, cliente_socket);
 
-            // Agregar la query a la lista (automáticamente notifica al planificador)
-            t_query_conectada* nueva_query = agregar_query_conectada(cliente_socket, query_info->archivo_query, query_info->prioridad);
+            // Agregar la query a la lista y notificar al planificador
+            t_query_conectada* nueva_query = agregar_query_conectada(cliente_socket,
+                                                                   query_info->archivo_query,
+                                                                   query_info->prioridad);
 
             if (nueva_query != NULL) {
                 log_info(logger, "Query %d registrada en estado READY", nueva_query->query_id);
@@ -739,19 +881,17 @@ void procesar_conexion(void *void_args)
                      worker_result->datos,
                      strlen(worker_result->datos) > 50 ? "..." : "");
 
-            // Buscar información para el log obligatorio
+            // LOG OBLIGATORIO: Envío de lectura de Query a Query Control
             t_query_worker_asignacion* asignacion = buscar_asignacion_por_worker(cliente_socket);
             if (asignacion != NULL) {
                 t_worker_conectado* worker = buscar_worker_por_socket(cliente_socket);
                 if (worker != NULL) {
-                    // LOG OBLIGATORIO: Envío de lectura de Query a Query Control
                     log_info(logger, "## Se envía un mensaje de lectura de la Query %d en el Worker %s al Query Control",
                              asignacion->query_id, worker->worker_id);
                 }
             }
 
-            // Crear un paquete QUERY_RESULT para reenviar a la query
-            // (contiene la estructura t_query_result completa: file_name, tag, datos)
+            // Crear paquete QUERY_RESULT para reenviar a la query
             t_packet* query_packet = malloc(sizeof(t_packet));
             query_packet->op_code = QUERY_RESULT;
             query_packet->payload_size = packet->payload_size;

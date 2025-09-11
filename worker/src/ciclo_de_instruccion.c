@@ -1,3 +1,13 @@
+/**
+ * @file ciclo_de_instruccion.c
+ * @brief Implementación del ciclo de instrucciones del Worker
+ *
+ * Este módulo se encarga de:
+ * - Parsing y ejecución de instrucciones de queries
+ * - Comunicación con Storage para operaciones de archivos
+ * - Notificación al Master de resultados y finalización
+ * - Manejo de desalojos durante la ejecución
+ */
 #include "ciclo_de_instruccion.h"
 
 // Variables globales
@@ -5,22 +15,28 @@ bool desalojo_pendiente = false;
 
 // ==================== PARSING DE INSTRUCCIONES ====================
 
+/**
+ * @brief Parsea una cadena en formato "archivo:tag" separando ambos componentes
+ * @param archivo_tag Cadena en formato "archivo:tag"
+ * @param archivo Puntero donde almacenar el nombre del archivo
+ * @param tag Puntero donde almacenar el tag
+ * @return true si el parsing fue exitoso, false en caso contrario
+ */
 bool parsear_archivo_tag(char* archivo_tag, char** archivo, char** tag) {
     char** partes = string_split(archivo_tag, ":");
-    if (partes[0] != NULL) {
-        *archivo = string_duplicate(partes[0]);
-    } else {
-        *archivo = NULL;
-    }
-    if (partes[1] != NULL) {
-        *tag = string_duplicate(partes[1]);
-    } else {
-        *tag = NULL;
-    }
+
+    *archivo = (partes[0] != NULL) ? string_duplicate(partes[0]) : NULL;
+    *tag = (partes[1] != NULL) ? string_duplicate(partes[1]) : NULL;
+
     string_array_destroy(partes);
     return (*archivo != NULL && *tag != NULL);
 }
 
+/**
+ * @brief Parsea una línea de texto y crea una instrucción correspondiente
+ * @param linea Línea de texto con la instrucción
+ * @return Puntero a la instrucción creada, NULL si hubo error
+ */
 t_instruccion* parsear_instruccion(char* linea) {
     char** tokens = string_split(linea, " ");
     if (tokens[0] == NULL) {
@@ -107,7 +123,17 @@ t_instruccion* parsear_instruccion(char* linea) {
     return instruccion;
 }
 
+/**
+ * @brief Ejecuta una instrucción específica según su tipo
+ * @param instruccion Instrucción a ejecutar
+ * @return true si la ejecución fue exitosa, false en caso de error
+ */
 bool ejecutar_instruccion(t_instruccion* instruccion) {
+    if (instruccion == NULL) {
+        log_error(logger, "Instrucción NULL recibida");
+        return false;
+    }
+
     switch (instruccion->tipo) {
         case WAIT:
             return ejecutar_wait(instruccion);
@@ -130,13 +156,18 @@ bool ejecutar_instruccion(t_instruccion* instruccion) {
         case END:
             return ejecutar_end(instruccion);
         default:
-            log_error(logger, "Tipo de instrucción no implementada: %d", instruccion->tipo);
+            log_error(logger, "Tipo de instrucción no reconocido: %d", instruccion->tipo);
             return false;
     }
 }
 
 // ==================== IMPLEMENTACIÓN DE INSTRUCCIONES ====================
 
+/**
+ * @brief Ejecuta la instrucción WAIT, pausando la ejecución por el tiempo especificado
+ * @param instruccion Instrucción WAIT con el retardo en milisegundos
+ * @return Siempre retorna true
+ */
 bool ejecutar_wait(t_instruccion* instruccion) {
     int milisegundos = instruccion->retardo;
 
@@ -147,6 +178,11 @@ bool ejecutar_wait(t_instruccion* instruccion) {
     return true;
 }
 
+/**
+ * @brief Ejecuta la instrucción WRITE, escribiendo datos en la dirección especificada
+ * @param instruccion Instrucción WRITE con archivo, tag, dirección base y datos
+ * @return true si la escritura fue exitosa, false en caso contrario
+ */
 bool ejecutar_write(t_instruccion* instruccion) {
     log_debug(logger, "Ejecutando WRITE %s:%s %d %s",
              instruccion->archivo, instruccion->tag,
@@ -171,6 +207,11 @@ bool ejecutar_write(t_instruccion* instruccion) {
                                      instruccion->datos);
 }
 
+/**
+ * @brief Ejecuta la instrucción READ, leyendo datos de la dirección especificada
+ * @param instruccion Instrucción READ con archivo, tag, dirección base y tamaño
+ * @return true si la lectura fue exitosa, false en caso contrario
+ */
 bool ejecutar_read(t_instruccion* instruccion) {
     log_debug(logger, "Ejecutando READ %s:%s %d %d",
              instruccion->archivo, instruccion->tag,
@@ -193,6 +234,11 @@ bool ejecutar_read(t_instruccion* instruccion) {
     return resultado;
 }
 
+/**
+ * @brief Ejecuta la instrucción CREATE, solicitando la creación de un archivo en Storage
+ * @param instruccion Instrucción CREATE con archivo y tag
+ * @return true si la creación fue exitosa, false en caso contrario
+ */
 bool ejecutar_create(t_instruccion* instruccion) {
     log_debug(logger, "Ejecutando CREATE %s:%s",
              instruccion->archivo, instruccion->tag);
@@ -200,6 +246,11 @@ bool ejecutar_create(t_instruccion* instruccion) {
     return solicitar_crear_archivo(instruccion->archivo, instruccion->tag);
 }
 
+/**
+ * @brief Ejecuta la instrucción TRUNCATE, ajustando el tamaño de un archivo
+ * @param instruccion Instrucción TRUNCATE con archivo, tag y nuevo tamaño
+ * @return true si el truncate fue exitoso, false en caso contrario
+ */
 bool ejecutar_truncate(t_instruccion* instruccion) {
     log_debug(logger, "Ejecutando TRUNCATE %s:%s %d",
              instruccion->archivo, instruccion->tag, instruccion->tamaño);
@@ -207,6 +258,11 @@ bool ejecutar_truncate(t_instruccion* instruccion) {
     return solicitar_truncate_archivo(instruccion->archivo, instruccion->tag, instruccion->tamaño);
 }
 
+/**
+ * @brief Ejecuta la instrucción TAG, copiando un archivo a otro destino
+ * @param instruccion Instrucción TAG con archivo origen, tag origen, archivo destino y tag destino
+ * @return true si la operación TAG fue exitosa, false en caso contrario
+ */
 bool ejecutar_tag(t_instruccion* instruccion) {
     log_debug(logger, "Ejecutando TAG %s:%s %s:%s",
              instruccion->archivo, instruccion->tag,
@@ -216,6 +272,11 @@ bool ejecutar_tag(t_instruccion* instruccion) {
                                instruccion->archivo_destino, instruccion->tag_destino);
 }
 
+/**
+ * @brief Ejecuta la instrucción COMMIT, confirmando cambios en Storage
+ * @param instruccion Instrucción COMMIT con archivo y tag
+ * @return true si el commit fue exitoso, false en caso contrario
+ */
 bool ejecutar_commit(t_instruccion* instruccion) {
     log_debug(logger, "Ejecutando COMMIT %s:%s",
              instruccion->archivo, instruccion->tag);
@@ -229,6 +290,11 @@ bool ejecutar_commit(t_instruccion* instruccion) {
     return solicitar_commit_archivo(instruccion->archivo, instruccion->tag);
 }
 
+/**
+ * @brief Ejecuta la instrucción FLUSH, volcando cambios pendientes a Storage
+ * @param instruccion Instrucción FLUSH con archivo y tag
+ * @return true si el flush fue exitoso, false en caso contrario
+ */
 bool ejecutar_flush(t_instruccion* instruccion) {
     log_debug(logger, "Ejecutando FLUSH %s:%s",
              instruccion->archivo, instruccion->tag);
@@ -236,6 +302,11 @@ bool ejecutar_flush(t_instruccion* instruccion) {
     return solicitar_flush_archivo(instruccion->archivo, instruccion->tag);
 }
 
+/**
+ * @brief Ejecuta la instrucción DELETE, eliminando un archivo en Storage
+ * @param instruccion Instrucción DELETE con archivo y tag
+ * @return true si la eliminación fue exitosa, false en caso contrario
+ */
 bool ejecutar_delete(t_instruccion* instruccion) {
     log_debug(logger, "Ejecutando DELETE %s:%s",
              instruccion->archivo, instruccion->tag);
@@ -243,6 +314,11 @@ bool ejecutar_delete(t_instruccion* instruccion) {
     return solicitar_delete_archivo(instruccion->archivo, instruccion->tag);
 }
 
+/**
+ * @brief Ejecuta la instrucción END, finalizando la query actual
+ * @param instruccion Instrucción END (sin parámetros adicionales)
+ * @return true si la notificación de finalización fue exitosa, false en caso contrario
+ */
 bool ejecutar_end(t_instruccion* instruccion) {
     log_info(logger, "Ejecutando END - Finalizando query");
 
@@ -252,6 +328,11 @@ bool ejecutar_end(t_instruccion* instruccion) {
     return resultado;
 }
 
+/**
+ * @brief Lee la siguiente instrucción a ejecutar según el program counter
+ * @param query Contexto de ejecución con path del archivo y program counter
+ * @return Instrucción parseada o NULL si no hay más instrucciones/error
+ */
 t_instruccion* leer_siguiente_instruccion(t_worker_query_execution* query) {
     log_debug(logger, "Leyendo instrucción en PC %d del archivo %s",
               query->program_counter, query->path_archivo);
@@ -311,6 +392,10 @@ t_instruccion* leer_siguiente_instruccion(t_worker_query_execution* query) {
 
 // =================== CICLO DE INSTRUCCIÓN PRINCIPAL ====================
 
+/**
+ * @brief Ciclo principal de ejecución de instrucciones con soporte para desalojos
+ * @param query Contexto de ejecución con query_id, program_counter y path del archivo
+ */
 void ciclo_de_instruccion(t_worker_query_execution* query){
     while(1){
         // Obtener instruccion
@@ -349,6 +434,10 @@ void ciclo_de_instruccion(t_worker_query_execution* query){
 
 // ==================== FUNCIONES AUXILIARES ====================
 
+/**
+ * @brief Crea e inicializa una nueva estructura de instrucción
+ * @return Puntero a la nueva instrucción inicializada
+ */
 t_instruccion* crear_instruccion() {
     t_instruccion* instruccion = malloc(sizeof(t_instruccion));
     instruccion->tipo = WAIT; // Valor por defecto
@@ -364,6 +453,10 @@ t_instruccion* crear_instruccion() {
     return instruccion;
 }
 
+/**
+ * @brief Libera la memoria de una instrucción y todos sus campos dinámicos
+ * @param instruccion Instrucción a liberar
+ */
 void liberar_instruccion(t_instruccion* instruccion) {
     if (instruccion == NULL) return;
 
@@ -375,6 +468,11 @@ void liberar_instruccion(t_instruccion* instruccion) {
     free(instruccion);
 }
 
+/**
+ * @brief Obtiene el nombre string de un tipo de instrucción
+ * @param tipo Tipo de instrucción
+ * @return String con el nombre de la instrucción o "UNKNOWN" si no es reconocida
+ */
 char* obtener_nombre_instruccion(t_tipo_instruccion tipo) {
     switch (tipo) {
         case WAIT: return "WAIT";
@@ -393,6 +491,12 @@ char* obtener_nombre_instruccion(t_tipo_instruccion tipo) {
 
 // ==================== COMUNICACIÓN CON STORAGE ====================
 
+/**
+ * @brief Solicita la creación de un archivo al Storage
+ * @param archivo Nombre del archivo a crear
+ * @param tag Tag del archivo
+ * @return true si la operación fue exitosa, false en caso contrario
+ */
 bool solicitar_crear_archivo(char* archivo, char* tag) {
     log_debug(logger, "Enviando solicitud CREATE al Storage: %s:%s", archivo, tag);
 
@@ -436,6 +540,13 @@ bool solicitar_crear_archivo(char* archivo, char* tag) {
     return exito;
 }
 
+/**
+ * @brief Solicita el truncado de un archivo al Storage
+ * @param archivo Nombre del archivo a truncar
+ * @param tag Tag del archivo
+ * @param tamaño Nuevo tamaño del archivo
+ * @return true si la operación fue exitosa, false en caso contrario
+ */
 bool solicitar_truncate_archivo(char* archivo, char* tag, int tamaño) {
     log_debug(logger, "Enviando solicitud TRUNCATE al Storage: %s:%s tamaño:%d", archivo, tag, tamaño);
 
@@ -480,6 +591,13 @@ bool solicitar_truncate_archivo(char* archivo, char* tag, int tamaño) {
     return exito;
 }
 
+/**
+ * @brief Solicita datos específicos del Storage (función de lectura)
+ * @param archivo Nombre del archivo del cual leer
+ * @param direccion_base Dirección base desde donde leer
+ * @param tamaño Cantidad de bytes a leer
+ * @return String con los datos leídos o NULL si hubo error
+ */
 char* solicitar_datos_storage(char* archivo, int direccion_base, int tamaño) {
     log_debug(logger, "Enviando solicitud READ al Storage: %s base:%d tamaño:%d", archivo, direccion_base, tamaño);
 
@@ -528,6 +646,14 @@ char* solicitar_datos_storage(char* archivo, int direccion_base, int tamaño) {
     return datos_resultado;
 }
 
+/**
+ * @brief Notifica una escritura al Storage
+ * @param archivo Nombre del archivo donde escribir
+ * @param tag Tag del archivo
+ * @param direccion_base Dirección base donde escribir
+ * @param datos Datos a escribir
+ * @return true si la operación fue exitosa, false en caso contrario
+ */
 bool notificar_escritura_storage(char* archivo, char* tag, int direccion_base, char* datos) {
     log_debug(logger, "Enviando solicitud WRITE al Storage: %s:%s base:%d datos:%s",
              archivo, tag, direccion_base, datos);
@@ -574,6 +700,14 @@ bool notificar_escritura_storage(char* archivo, char* tag, int direccion_base, c
     return exito;
 }
 
+/**
+ * @brief Solicita una operación TAG (copia de archivo) al Storage
+ * @param archivo_origen Nombre del archivo origen
+ * @param tag_origen Tag del archivo origen
+ * @param archivo_destino Nombre del archivo destino
+ * @param tag_destino Tag del archivo destino
+ * @return true si la operación fue exitosa, false en caso contrario
+ */
 bool solicitar_tag_archivo(char* archivo_origen, char* tag_origen, char* archivo_destino, char* tag_destino) {
     log_debug(logger, "Enviando solicitud TAG al Storage: %s:%s -> %s:%s",
              archivo_origen, tag_origen, archivo_destino, tag_destino);
@@ -621,6 +755,12 @@ bool solicitar_tag_archivo(char* archivo_origen, char* tag_origen, char* archivo
     return exito;
 }
 
+/**
+ * @brief Solicita un FLUSH de archivo al Storage
+ * @param archivo Nombre del archivo
+ * @param tag Tag del archivo
+ * @return true si la operación fue exitosa, false en caso contrario
+ */
 bool solicitar_flush_archivo(char* archivo, char* tag) {
     log_debug(logger, "Enviando solicitud FLUSH al Storage: %s:%s", archivo, tag);
 
@@ -664,6 +804,12 @@ bool solicitar_flush_archivo(char* archivo, char* tag) {
     return exito;
 }
 
+/**
+ * @brief Solicita un COMMIT de archivo al Storage
+ * @param archivo Nombre del archivo
+ * @param tag Tag del archivo
+ * @return true si la operación fue exitosa, false en caso contrario
+ */
 bool solicitar_commit_archivo(char* archivo, char* tag) {
     log_debug(logger, "Enviando solicitud COMMIT al Storage: %s:%s", archivo, tag);
 
@@ -707,12 +853,22 @@ bool solicitar_commit_archivo(char* archivo, char* tag) {
     return exito;
 }
 
+/**
+ * @brief Solicita la eliminación de un archivo al Storage
+ * @param archivo Nombre del archivo a eliminar
+ * @param tag Tag del archivo
+ * @return true si la operación fue exitosa, false en caso contrario
+ */
 bool solicitar_delete_archivo(char* archivo, char* tag) {
     // TODO: Implementar comunicación real con Storage
     log_debug(logger, "Solicitando DELETE al Storage: %s:%s", archivo, tag);
     return true;
 }
 
+/**
+ * @brief Notifica al Master que la query ha terminado completamente
+ * @return true si la notificación fue exitosa, false en caso contrario
+ */
 bool notificar_end_query() {
     log_info(logger, "Instrucción END ejecutada - Notificando al Master que la query terminó");
 
@@ -761,6 +917,12 @@ bool notificar_end_query() {
 
 // ==================== COMUNICACIÓN CON MASTER ====================
 
+/**
+ * @brief Envía los datos leídos por una instrucción READ al Master
+ * @param datos Datos leídos de la memoria
+ * @param tamaño Tamaño de los datos leídos
+ * @return true si el envío fue exitoso, false en caso contrario
+ */
 bool enviar_datos_read_master(char* datos, int tamaño) {
     // Crear resultado de query para enviar al Master
     t_query_result resultado;
@@ -797,6 +959,11 @@ bool enviar_datos_read_master(char* datos, int tamaño) {
     return exito;
 }
 
+/**
+ * @brief Notifica al Master que la query fue desalojada en un punto específico
+ * @param query Contexto de ejecución con query_id y program_counter actual
+ * @return true si la notificación fue exitosa, false en caso contrario
+ */
 bool notificar_desalojo_query(t_worker_query_execution* query){
     log_debug(logger, "Notificando desalojo de la query ID %d en PC %d al Master", query->query_id, query->program_counter);
     t_packet* packet;
