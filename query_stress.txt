@@ -1,0 +1,12 @@
+CREATE stress_test:datos_masivos
+TRUNCATE stress_test:datos_masivos 16384
+WRITE stress_test:datos_masivos 0 bloque_datos_001_inicio_test_rendimiento
+WRITE stress_test:datos_masivos 512 bloque_datos_002_mitad_test_rendimiento
+WRITE stress_test:datos_masivos 1024 bloque_datos_003_final_test_rendimiento
+READ stress_test:datos_masivos 0 1536
+TAG stress_test:datos_masivos stress_test:resultado_prueba
+COMMIT stress_test:resultado_prueba
+FLUSH stress_test:resultado_prueba
+DELETE stress_test:datos_masivos
+DELETE stress_test:resultado_prueba
+END

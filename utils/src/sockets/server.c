@@ -46,6 +46,16 @@ int startServer(char* puerto)
         return -1;
     }
 
+    // Configurar opciones de socket para reutilizar IP y puerto
+    int yes = 1;
+    if (setsockopt(socket_servidor, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes)) == -1) {
+        log_warning(logger, "Error al configurar SO_REUSEADDR: %s", strerror(errno));
+    }
+
+    if (setsockopt(socket_servidor, SOL_SOCKET, SO_REUSEPORT, &yes, sizeof(yes)) == -1) {
+        log_warning(logger, "Error al configurar SO_REUSEPORT: %s", strerror(errno));
+    }
+
     // Asociamos el socket a un puerto
     if(bind(socket_servidor, servinfo->ai_addr, servinfo->ai_addrlen) != 0)
     {

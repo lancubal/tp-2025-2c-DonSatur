@@ -1,0 +1,7 @@
+CREATE usuarios:inicial
+TRUNCATE usuarios:inicial 2048
+WRITE usuarios:inicial 0 juan_perez_25_años
+WRITE usuarios:inicial 32 maria_garcia_30_años
+READ usuarios:inicial 0 64
+COMMIT usuarios:inicial
+END

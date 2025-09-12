@@ -2,6 +2,7 @@
 #define WORKER_CONEXION_H
 
 #include "worker_config.h"
+#include "ciclo_de_instruccion.h"
 #include <utils/module_tads.h>
 
 #include <stdint.h>
@@ -21,5 +22,11 @@ int server_escuchar(char* server_name);
 void procesar_conexion(void* void_args);
 void fin_conexion();
 void esperar_mensajes_master();
+void* thread_comunicacion_master(void* arg);
+void* thread_ejecucion_queries(void* arg);
+void procesar_ejecucion_query(t_worker_query_execution* query_exec);
+void notificar_query_terminada(int query_id);
+void solicitar_desalojo_asincrono(int query_id);
+void enviar_respuesta_pc_desalojo(int query_id, int pc);
 
 #endif // WORKER_CONEXION_H

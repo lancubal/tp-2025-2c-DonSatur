@@ -1,0 +1,8 @@
+CREATE config:parametros_sistema
+TRUNCATE config:parametros_sistema 512
+WRITE config:parametros_sistema 0 timeout_conexion=30_max_workers=10
+READ config:parametros_sistema 0 50
+TAG config:parametros_sistema config:configuracion_activa
+COMMIT config:configuracion_activa
+FLUSH config:configuracion_activa
+END

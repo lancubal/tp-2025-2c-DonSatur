@@ -1,0 +1,10 @@
+CREATE auditoria:registros_acceso
+TRUNCATE auditoria:registros_acceso 2048
+WRITE auditoria:registros_acceso 0 acceso_admin_2025-09-08_10:00:00_IP_192.168.1.100
+WRITE auditoria:registros_acceso 80 acceso_user_2025-09-08_10:15:00_IP_192.168.1.101
+READ auditoria:registros_acceso 0 160
+TAG auditoria:registros_acceso auditoria:log_seguridad
+COMMIT auditoria:log_seguridad
+FLUSH auditoria:log_seguridad
+DELETE auditoria:registros_acceso
+END

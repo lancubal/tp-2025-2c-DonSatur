@@ -1,6 +1,22 @@
+/**
+ * @file master_planificacion.c
+ * @brief Sistema de planificación de queries del módulo Master
+ * @date 2025
+ *
+ * Este archivo implementa el sistema completo de planificación de queries del Master,
+ * incluyendo algoritmos FIFO y por prioridades, desalojo preemptivo y aging.
+ *
+ * Funcionalidades principales:
+ * - Planificación de queries con algoritmos FIFO y PRIORIDADES
+ * - Sistema de desalojo preemptivo para algoritmo de prioridades
+ * - Aging automático para prevenir inanición
+ * - Gestión thread-safe de workers y queries
+ * - Sincronización mediante semáforos y mutexes
+ */
+
 #include "master_planificacion.h"
 
-// ==================== VARIABLES DE PLANIFICACIÓN ====================
+// ==================== VARIABLES GLOBALES DE PLANIFICACIÓN ====================
 
 // Semáforos para planificación
 sem_t sem_queries_pendientes;
@@ -15,8 +31,36 @@ bool aging_activo = false;
 // Puntero a función del algoritmo de planificación
 t_query_conectada* (*algoritmo_planificacion_func)(void) = NULL;
 
+// ==================== FUNCIONES AUXILIARES ====================
+
+/**
+ * @brief Busca una query por su ID en una lista específica
+ * @param query_id ID de la query a buscar
+ * @param estado Estado específico de la query (opcional, usar -1 para cualquier estado)
+ * @return Puntero a la query encontrada o NULL si no existe
+ *
+ * Función auxiliar para buscar queries. Requiere que el mutex esté tomado.
+ */
+static t_query_conectada* buscar_query_por_id_y_estado(int query_id, t_query_estado estado) {
+    for (int i = 0; i < list_size(lista_querys_conectadas); i++) {
+        t_query_conectada* query = list_get(lista_querys_conectadas, i);
+        if (query->query_id == query_id) {
+            if (estado == -1 || query->estado == estado) {
+                return query;
+            }
+        }
+    }
+    return NULL;
+}
+
 // ==================== FUNCIONES DE PLANIFICACIÓN ====================
 
+/**
+ * @brief Inicializa el sistema de planificación del master
+ *
+ * Configura los semáforos, establece el algoritmo de planificación según la configuración,
+ * crea el hilo planificador y el hilo de aging (si se usa algoritmo de prioridades).
+ */
 void inicializar_planificador() {
     // Inicializar semáforos
     sem_init(&sem_queries_pendientes, 0, 0);
@@ -52,6 +96,11 @@ void inicializar_planificador() {
     log_info(logger, "Planificador inicializado y hilo de planificación creado");
 }
 
+/**
+ * @brief Finaliza el sistema de planificación del master
+ *
+ * Detiene los hilos de planificación y aging, libera recursos y destruye semáforos.
+ */
 void finalizar_planificador() {
     planificador_activo = false;
     aging_activo = false;
@@ -75,87 +124,60 @@ void finalizar_planificador() {
     log_info(logger, "Planificador finalizado");
 }
 
+/**
+ * @brief Hilo principal de planificación de queries
+ * @param arg Parámetro no utilizado (NULL)
+ * @return NULL cuando el hilo termina
+ *
+ * Bucle principal que espera queries pendientes y workers disponibles,
+ * luego asigna y envía queries a workers según el algoritmo configurado.
+ */
 void* hilo_planificacion(void* arg) {
     log_info(logger, "Hilo de planificación iniciado");
 
     while (planificador_activo) {
         // Esperar que haya queries pendientes
+        log_debug(logger, "[PLANIFICADOR] Esperando queries pendientes...");
         sem_wait(&sem_queries_pendientes);
 
         if (!planificador_activo) break;
-
-        // Esperar que haya workers disponibles
-        sem_wait(&sem_workers_disponibles);
-
-        if (!planificador_activo) break;
+        log_debug(logger, "[PLANIFICADOR] Query pendiente recibida - buscando query READY");
 
         // Obtener la siguiente query en estado READY
         t_query_conectada* query = obtener_siguiente_query_ready();
         if (query == NULL) {
-            // No hay queries en READY, liberar el semáforo de worker
-            sem_post(&sem_workers_disponibles);
+            // No hay queries en READY, continuar
+            log_debug(logger, "[PLANIFICADOR] No hay queries en estado READY disponibles");
             continue;
         }
 
-        // Si usamos prioridades, verificar si necesitamos desalojar
-        if (string_equals_ignore_case(master_config->algoritmo_planificacion, "PRIORIDADES")) {
-            if (requiere_desalojo(query)) {
-                // Desalojar la query de menor prioridad que está ejecutando
-                t_query_conectada* query_a_desalojar = obtener_query_menor_prioridad_ejecutando();
-                if (query_a_desalojar != NULL) {
-                    // Obtener información del worker antes del desalojo para el log
-                    char* worker_id = NULL;
-                    pthread_mutex_lock(&mutex_asignaciones);
-                    for (int i = 0; i < list_size(lista_asignaciones); i++) {
-                        t_query_worker_asignacion* asignacion = list_get(lista_asignaciones, i);
-                        if (asignacion->query_id == query_a_desalojar->query_id) {
-                            pthread_mutex_lock(&mutex_lista_workers);
-                            for (int j = 0; j < list_size(lista_workers_conectados); j++) {
-                                t_worker_conectado* worker = list_get(lista_workers_conectados, j);
-                                if (worker->socket_fd == asignacion->worker_socket_fd) {
-                                    worker_id = string_duplicate(worker->worker_id);
-                                    break;
-                                }
-                            }
-                            pthread_mutex_unlock(&mutex_lista_workers);
-                            break;
-                        }
-                    }
-                    pthread_mutex_unlock(&mutex_asignaciones);
+        log_debug(logger, "[PLANIFICADOR] Query seleccionada: %d (prioridad %d)", query->query_id, query->prioridad);
 
-                    // LOG OBLIGATORIO: Desalojo de Query en Worker por Prioridad
-                    if (worker_id != NULL) {
-                        log_info(logger, "## Se desaloja la Query %d (%d) y comienza a ejecutar la Query %d (%d) en el Worker %s",
-                                 query_a_desalojar->query_id, query_a_desalojar->prioridad,
-                                 query->query_id, query->prioridad, worker_id);
-                        free(worker_id);
-                    }
+        // Esperar que haya workers disponibles
+        log_debug(logger, "[PLANIFICADOR] Esperando workers disponibles...");
+        sem_wait(&sem_workers_disponibles);
+        if (!planificador_activo) break;
 
-                    desalojar_query(query_a_desalojar);
-                    // Ahora hay un worker disponible para la nueva query
-                } else {
-                    // No se pudo desalojar, liberar semáforos
-                    sem_post(&sem_workers_disponibles);
-                    continue;
-                }
-            }
-        }
+        log_debug(logger, "[PLANIFICADOR] Worker disponible recibido - buscando worker");
 
         // Obtener un worker disponible
         t_worker_conectado* worker = obtener_worker_disponible();
         if (worker == NULL) {
             // No hay workers disponibles, liberar el semáforo de query
+            log_warning(logger, "[PLANIFICADOR] No se encontró worker disponible después de sem_wait");
             sem_post(&sem_queries_pendientes);
             continue;
         }
 
+        log_debug(logger, "[PLANIFICADOR] Worker seleccionado: %d para Query %d", worker->worker_numero, query->query_id);
+
         // Asignar query al worker
-        cambiar_estado_query(query, QUERY_EXEC);
-        marcar_worker_ocupado(worker->socket_fd);
         asignar_query_a_worker(query, worker);
 
-        // TODO: Enviar la query al worker según protocolo
-        log_info(logger, "Query %d asignada a Worker %d por planificador",
+        // Enviar la query al worker
+        enviar_query_a_worker(worker, query);
+
+        log_info(logger, "Query %d asignada y enviada a Worker %d por planificador",
                  query->query_id, worker->worker_numero);
     }
 
@@ -163,7 +185,20 @@ void* hilo_planificacion(void* arg) {
     return NULL;
 }
 
+/**
+ * @brief Cambia el estado de una query de forma thread-safe
+ * @param query Puntero a la query cuyo estado se va a cambiar
+ * @param nuevo_estado Nuevo estado para la query (READY, EXEC, EXIT)
+ *
+ * Actualiza el estado de la query con protección de mutex y registra el tiempo
+ * de llegada a READY para el algoritmo de aging.
+ */
 void cambiar_estado_query(t_query_conectada* query, t_query_estado nuevo_estado) {
+    if (query == NULL) {
+        log_error(logger, "Intento de cambiar estado a query NULL");
+        return;
+    }
+
     pthread_mutex_lock(&mutex_lista_querys);
 
     t_query_estado estado_anterior = query->estado;
@@ -174,13 +209,19 @@ void cambiar_estado_query(t_query_conectada* query, t_query_estado nuevo_estado)
         query->tiempo_llegada_ready = time(NULL);
     }
 
-    char* estados[] = {"READY", "EXEC", "EXIT"};
     log_debug(logger, "Query %d cambió de estado: %s -> %s",
-              query->query_id, estados[estado_anterior], estados[nuevo_estado]);
+              query->query_id, estados_query_to_string(estado_anterior), estados_query_to_string(nuevo_estado));
 
     pthread_mutex_unlock(&mutex_lista_querys);
 }
 
+/**
+ * @brief Obtiene la siguiente query en estado READY según el algoritmo configurado
+ * @return Puntero a la query seleccionada o NULL si no hay queries en READY
+ *
+ * Utiliza el algoritmo de planificación configurado (FIFO o PRIORIDADES)
+ * para seleccionar la próxima query a ejecutar.
+ */
 t_query_conectada* obtener_siguiente_query_ready() {
     pthread_mutex_lock(&mutex_lista_querys);
 
@@ -190,10 +231,14 @@ t_query_conectada* obtener_siguiente_query_ready() {
     return query_seleccionada;
 }
 
+/**
+ * @brief Implementa el algoritmo de planificación FIFO
+ * @return Puntero a la primera query en estado READY o NULL si no hay ninguna
+ *
+ * Selecciona la primera query en estado READY según el orden de llegada.
+ * Requiere que el mutex de queries esté tomado antes de llamar a esta función.
+ */
 t_query_conectada* obtener_query_fifo() {
-    // FIFO: Seleccionar la primera query en estado READY (orden de llegada)
-    // La lista ya mantiene el orden de llegada, por lo que tomamos la primera
-
     for (int i = 0; i < list_size(lista_querys_conectadas); i++) {
         t_query_conectada* query = list_get(lista_querys_conectadas, i);
         if (query->estado == QUERY_READY) {
@@ -202,23 +247,26 @@ t_query_conectada* obtener_query_fifo() {
         }
     }
 
-    return NULL; // No hay queries en estado READY
+    return NULL;
 }
 
+/**
+ * @brief Implementa el algoritmo de planificación por prioridades
+ * @return Puntero a la query con mayor prioridad en estado READY o NULL si no hay ninguna
+ *
+ * Selecciona la query con menor número de prioridad (0 = más alta).
+ * En caso de empate, usa FIFO como criterio de desempate.
+ * Requiere que el mutex de queries esté tomado antes de llamar a esta función.
+ */
 t_query_conectada* obtener_query_prioridades() {
-    // Prioridades: Seleccionar la query con menor número de prioridad (0 = más alta)
-    // En caso de empate, usar FIFO
-
     t_query_conectada* query_seleccionada = NULL;
     int mejor_prioridad = INT_MAX;
 
     for (int i = 0; i < list_size(lista_querys_conectadas); i++) {
         t_query_conectada* query = list_get(lista_querys_conectadas, i);
-        if (query->estado == QUERY_READY) {
-            if (query->prioridad < mejor_prioridad) {
-                mejor_prioridad = query->prioridad;
-                query_seleccionada = query;
-            }
+        if (query->estado == QUERY_READY && query->prioridad < mejor_prioridad) {
+            mejor_prioridad = query->prioridad;
+            query_seleccionada = query;
         }
     }
 
@@ -230,6 +278,12 @@ t_query_conectada* obtener_query_prioridades() {
     return query_seleccionada;
 }
 
+/**
+ * @brief Obtiene un worker disponible de la lista de workers conectados
+ * @return Puntero al primer worker disponible o NULL si no hay ninguno
+ *
+ * Busca de forma thread-safe un worker que esté marcado como disponible.
+ */
 t_worker_conectado* obtener_worker_disponible() {
     pthread_mutex_lock(&mutex_lista_workers);
 
@@ -244,6 +298,13 @@ t_worker_conectado* obtener_worker_disponible() {
     return worker;
 }
 
+/**
+ * @brief Marca un worker como disponible y notifica al planificador
+ * @param worker_socket_fd Socket file descriptor del worker a marcar como disponible
+ *
+ * Busca el worker por su socket, lo marca como disponible y envía una señal
+ * al semáforo para notificar al planificador que hay un worker libre.
+ */
 void marcar_worker_disponible(int worker_socket_fd) {
     pthread_mutex_lock(&mutex_lista_workers);
 
@@ -253,17 +314,25 @@ void marcar_worker_disponible(int worker_socket_fd) {
     }
 
     t_worker_conectado* worker = list_find(lista_workers_conectados, _es_worker_buscado);
+
     if (worker != NULL && !worker->disponible) {
         worker->disponible = true;
         log_debug(logger, "Worker %d marcado como DISPONIBLE", worker->worker_numero);
 
         // Notificar que hay un worker disponible
         sem_post(&sem_workers_disponibles);
+        log_debug(logger, "[PLANIFICADOR] sem_workers_disponibles incrementado para Worker %d", worker->worker_numero);
     }
 
     pthread_mutex_unlock(&mutex_lista_workers);
 }
 
+/**
+ * @brief Marca un worker como ocupado
+ * @param worker_socket_fd Socket file descriptor del worker a marcar como ocupado
+ *
+ * Busca el worker por su socket y lo marca como no disponible.
+ */
 void marcar_worker_ocupado(int worker_socket_fd) {
     pthread_mutex_lock(&mutex_lista_workers);
 
@@ -283,6 +352,16 @@ void marcar_worker_ocupado(int worker_socket_fd) {
 
 // ==================== FUNCIONES DE PRIORIDADES Y DESALOJO ====================
 
+/**
+ * @brief Determina si una nueva query requiere desalojar una query en ejecución
+ * @param query_nueva Puntero a la nueva query que llega al sistema
+ * @return true si se requiere desalojo, false en caso contrario
+ *
+ * Verifica en orden:
+ * 1. Si hay workers disponibles (no requiere desalojo)
+ * 2. Si hay queries de mayor prioridad esperando en READY (no requiere desalojo)
+ * 3. Si hay queries de menor prioridad ejecutándose (sí requiere desalojo)
+ */
 bool requiere_desalojo(t_query_conectada* query_nueva) {
     // Verificar si hay workers disponibles primero
     pthread_mutex_lock(&mutex_lista_workers);
@@ -306,12 +385,23 @@ bool requiere_desalojo(t_query_conectada* query_nueva) {
     // No hay workers disponibles, verificar si podemos desalojar
     pthread_mutex_lock(&mutex_lista_querys);
 
+    // Primero verificar si hay queries de mayor prioridad esperando en READY
+    for (int i = 0; i < list_size(lista_querys_conectadas); i++) {
+        t_query_conectada* query_ready = list_get(lista_querys_conectadas, i);
+        if (query_ready->estado == QUERY_READY &&
+            query_ready->prioridad < query_nueva->prioridad) {
+            pthread_mutex_unlock(&mutex_lista_querys);
+            return false; // Hay queries más importantes esperando
+        }
+    }
+
+    // Si no hay queries de mayor prioridad esperando, verificar queries ejecutándose
     for (int i = 0; i < list_size(lista_querys_conectadas); i++) {
         t_query_conectada* query_ejecutando = list_get(lista_querys_conectadas, i);
         if (query_ejecutando->estado == QUERY_EXEC &&
             query_nueva->prioridad < query_ejecutando->prioridad) {
             pthread_mutex_unlock(&mutex_lista_querys);
-            return true; // Encontramos una query de menor prioridad ejecutando
+            return true; // Hay una query de menor prioridad ejecutando
         }
     }
 
@@ -319,6 +409,13 @@ bool requiere_desalojo(t_query_conectada* query_nueva) {
     return false;
 }
 
+/**
+ * @brief Encuentra la query con menor prioridad que esté ejecutándose
+ * @return Puntero a la query con menor prioridad en EXEC o NULL si no hay ninguna
+ *
+ * Busca entre todas las queries en estado EXEC y retorna la que tiene
+ * el número de prioridad más alto (menor prioridad).
+ */
 t_query_conectada* obtener_query_menor_prioridad_ejecutando() {
     pthread_mutex_lock(&mutex_lista_querys);
 
@@ -339,25 +436,122 @@ t_query_conectada* obtener_query_menor_prioridad_ejecutando() {
     return query_menor_prioridad;
 }
 
+/**
+ * @brief Desaloja una query en ejecución y la vuelve a estado READY
+ * @param query_a_desalojar Puntero a la query que debe ser desalojada
+ *
+ * Inicia el proceso de desalojo enviando WORKER_DESALOJAR al worker correspondiente.
+ * El desalojo se completa asincrónicamente cuando llega WORKER_PC_RESPONSE.
+ */
 void desalojar_query(t_query_conectada* query_a_desalojar) {
     log_debug(logger, "Desalojando Query %d (prioridad %d) para liberar Worker",
              query_a_desalojar->query_id, query_a_desalojar->prioridad);
 
-    // TODO: Implementar comunicación con worker para obtener PC
-    // Por ahora, simulamos el desalojo
-
-    // Cambiar estado de EXEC a READY
-    cambiar_estado_query(query_a_desalojar, QUERY_READY);
-    query_a_desalojar->tiempo_llegada_ready = time(NULL); // Para aging
-
-    // Buscar qué worker estaba ejecutando esta query y liberarlo
+    // Buscar qué worker estaba ejecutando esta query
     pthread_mutex_lock(&mutex_asignaciones);
+    t_query_worker_asignacion* asignacion_activa = NULL;
 
     for (int i = 0; i < list_size(lista_asignaciones); i++) {
         t_query_worker_asignacion* asignacion = list_get(lista_asignaciones, i);
         if (asignacion->query_id == query_a_desalojar->query_id) {
-            // Marcar worker como disponible
+            asignacion_activa = asignacion;
+            break;
+        }
+    }
+
+    if (asignacion_activa == NULL) {
+        log_error(logger, "No se encontró asignación activa para Query %d", query_a_desalojar->query_id);
+        pthread_mutex_unlock(&mutex_asignaciones);
+        return;
+    }
+
+    // Enviar WORKER_DESALOJAR al worker para solicitar PC
+    t_worker_desalojar_request desalojar_request = {
+        .query_id = query_a_desalojar->query_id
+    };
+
+    char* payload;
+    size_t payload_size;
+    serialize_worker_desalojar_request(&desalojar_request, &payload, &payload_size);
+
+    t_packet* packet_desalojar = create_packet(WORKER_DESALOJAR,
+                                           payload_size,
+                                           payload,
+                                           NULL);
+
+    log_debug(logger, "Enviando WORKER_DESALOJAR para Query %d al Worker %d",
+             query_a_desalojar->query_id, asignacion_activa->worker_numero);
+
+    if (!send_packet(asignacion_activa->worker_socket_fd, packet_desalojar)) {
+        log_error(logger, "Error enviando WORKER_DESALOJAR para Query %d", query_a_desalojar->query_id);
+        destroy_packet(packet_desalojar);
+        free(payload);
+        pthread_mutex_unlock(&mutex_asignaciones);
+        return;
+    }
+    destroy_packet(packet_desalojar);
+    free(payload);
+
+    // Cambiar estado a DESALOJANDO (esperaremos respuesta asíncronamente)
+    cambiar_estado_query(query_a_desalojar, QUERY_DESALOJANDO);
+
+    log_info(logger, "Query %d marcada para desalojo - esperando PC del Worker %d",
+             query_a_desalojar->query_id, asignacion_activa->worker_numero);
+
+    pthread_mutex_unlock(&mutex_asignaciones);
+}
+
+/**
+ * @brief Completa el desalojo de una query cuando llega WORKER_PC_RESPONSE
+ * @param query_id ID de la query desalojada
+ * @param program_counter PC recibido del worker
+ * @param worker_socket_fd Socket del worker que envió la respuesta
+ *
+ * Esta función completa el proceso de desalojo iniciado por desalojar_query().
+ * Guarda el PC, libera el worker y marca la query como lista para reasignación.
+ */
+void completar_desalojo_query(int query_id, int program_counter, int worker_socket_fd) {
+    log_debug(logger, "Completando desalojo de Query %d con PC %d", query_id, program_counter);
+
+    pthread_mutex_lock(&mutex_lista_querys);
+
+    // Buscar la query en estado DESALOJANDO
+    t_query_conectada* query_desalojada = buscar_query_por_id_y_estado(query_id, QUERY_DESALOJANDO);
+
+    if (query_desalojada == NULL) {
+        // Verificar si la query existe pero en otro estado
+        t_query_conectada* query_cualquier_estado = buscar_query_por_id_y_estado(query_id, -1);
+        if (query_cualquier_estado != NULL) {
+            log_info(logger, "Query %d ya no está en estado DESALOJANDO (estado actual: %s) - probablemente terminó antes del desalojo",
+                     query_id, estados_query_to_string(query_cualquier_estado->estado));
+        } else {
+            log_error(logger, "No se encontró Query %d en estado DESALOJANDO", query_id);
+        }
+        pthread_mutex_unlock(&mutex_lista_querys);
+        return;
+    }
+
+    // Guardar PC y cambiar estado a READY usando la función optimizada
+    query_desalojada->program_counter = program_counter;
+    t_query_estado estado_anterior = query_desalojada->estado;
+    query_desalojada->estado = QUERY_READY;
+    query_desalojada->tiempo_llegada_ready = time(NULL); // Para aging
+
+    log_debug(logger, "Query %d cambió de estado: %s -> %s",
+              query_desalojada->query_id, estados_query_to_string(estado_anterior), estados_query_to_string(QUERY_READY));
+
+    pthread_mutex_unlock(&mutex_lista_querys);
+
+    // Liberar worker y remover asignación
+    pthread_mutex_lock(&mutex_asignaciones);
+
+    for (int i = 0; i < list_size(lista_asignaciones); i++) {
+        t_query_worker_asignacion* asignacion = list_get(lista_asignaciones, i);
+        if (asignacion->query_id == query_id) {
+            // Marcar worker como disponible - recibimos confirmación del worker
             marcar_worker_disponible(asignacion->worker_socket_fd);
+            log_debug(logger, "Worker %d liberado tras confirmación de desalojo de Query %d",
+                     asignacion->worker_numero, query_id);
 
             // Remover asignación
             list_remove(lista_asignaciones, i);
@@ -369,11 +563,23 @@ void desalojar_query(t_query_conectada* query_a_desalojar) {
 
     pthread_mutex_unlock(&mutex_asignaciones);
 
-    log_debug(logger, "Query %d desalojada y vuelta a estado READY", query_a_desalojar->query_id);
+    log_info(logger, "Query %d desalojada exitosamente. PC guardado: %d", query_id, program_counter);
+
+    // Despertar planificador para queries pendientes y workers disponibles
+    sem_post(&sem_queries_pendientes);
+    log_debug(logger, "[PLANIFICADOR] sem_queries_pendientes incrementado tras completar desalojo de Query %d", query_id);
 }
 
 // ==================== FUNCIONES DE AGING ====================
 
+/**
+ * @brief Hilo que aplica aging periódicamente a las queries en estado READY
+ * @param arg Parámetro no utilizado (NULL)
+ * @return NULL cuando el hilo termina
+ *
+ * Ejecuta un bucle que aplica aging cada tiempo_aging milisegundos
+ * hasta que aging_activo sea false.
+ */
 void* hilo_aging(void* arg) {
     log_info(logger, "Hilo de aging iniciado");
 
@@ -390,6 +596,12 @@ void* hilo_aging(void* arg) {
     return NULL;
 }
 
+/**
+ * @brief Aplica aging a todas las queries en estado READY
+ *
+ * Reduce en 1 la prioridad de cada query que ha estado en READY por al menos 1 segundo.
+ * El aging solo se aplica a queries con prioridad > 0.
+ */
 void aplicar_aging() {
     pthread_mutex_lock(&mutex_lista_querys);
 
@@ -425,4 +637,28 @@ void aplicar_aging() {
     }
 
     pthread_mutex_unlock(&mutex_lista_querys);
+}
+
+// ==================== FUNCIONES AUXILIARES DE CONVERSIÓN ====================
+
+/**
+ * @brief Convierte un estado de query a string legible
+ * @param estado Estado de query a convertir
+ * @return String representando el estado
+ *
+ * Utilizado para logging y debugging del sistema de planificación.
+ */
+char* estados_query_to_string(t_query_estado estado) {
+    switch (estado) {
+        case QUERY_READY:
+            return "READY";
+        case QUERY_EXEC:
+            return "EXEC";
+        case QUERY_EXIT:
+            return "EXIT";
+        case QUERY_DESALOJANDO:
+            return "DESALOJANDO";
+        default:
+            return "UNKNOWN";
+    }
 }

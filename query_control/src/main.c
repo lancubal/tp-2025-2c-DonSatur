@@ -5,6 +5,7 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <string.h>
 #include <commons/collections/list.h>
 
 // Variables globales
@@ -12,6 +13,32 @@ t_log *logger = NULL;
 query_config_t *query_config = NULL;
 char *archivo_query = NULL;
 int prioridad = 0;
+
+// Función auxiliar para inicializar el logger
+void inicializar_logger(char* archivo_query, t_log_level log_level) {
+    char* nombre_archivo = string_new();
+    char* nombre_logger = string_new();
+
+    // Extraer solo el nombre del archivo sin la ruta
+    char* nombre_query_solo = strrchr(archivo_query, '/');
+    if (nombre_query_solo != NULL) {
+        nombre_query_solo++; // Saltar la barra '/'
+    } else {
+        nombre_query_solo = archivo_query; // No hay barra, usar el nombre completo
+    }
+
+    string_append(&nombre_logger, "QueryControl-");
+    string_append(&nombre_logger, nombre_query_solo);
+
+    // Crear ruta completa del archivo de log en el directorio actual
+    string_append(&nombre_archivo, nombre_logger);
+    string_append(&nombre_archivo, ".log");
+
+    logger = log_create(nombre_archivo, nombre_logger, true, log_level);
+
+    free(nombre_archivo);
+    free(nombre_logger);
+}
 
 int main(int argc, char *argv[])
 {
@@ -41,8 +68,10 @@ int main(int argc, char *argv[])
     }
 
     // Iniciar el logger
+    char log_filename[64];
+    snprintf(log_filename, sizeof(log_filename), "worker_%s.log", archivo_query);
     t_log_level log_level = log_level_from_string(query_config->log_level);
-    logger = crear_logger_con_nivel(log_level);
+    logger = crear_logger_con_nombre_y_nivel(log_filename, log_level);
 
     log_info(logger, "=== INICIANDO QUERY CONTROL ===");
     log_debug(logger, "Archivo de configuración: %s", archivo_config);

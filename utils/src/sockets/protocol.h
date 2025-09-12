@@ -33,6 +33,7 @@ t_packet* create_packet(OP_CODES op_code, size_t payload_size, void* data, seria
 bool destroy_packet(t_packet* packet);
 bool send_packet(int fd, t_packet* packet);
 bool recv_packet(int fd, t_packet* packet);
+void liberar_packet(t_packet* packet);
 
 void loggear_paquete(t_packet *packet);
 

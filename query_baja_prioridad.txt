@@ -1,0 +1,11 @@
+CREATE usuarios:usuarios_db
+WRITE usuarios:usuarios_db 0 "usuario1,datos_largos_para_hacer_query_lenta"
+WAIT 4000
+WRITE usuarios:usuarios_db 64 "usuario2,mas_datos_largos_para_extender_tiempo"
+WAIT 3000
+WRITE usuarios:usuarios_db 128 "usuario3,datos_adicionales_para_mayor_duracion"
+WAIT 2000
+READ usuarios:usuarios_db 0 32
+READ usuarios:usuarios_db 64 32
+READ usuarios:usuarios_db 128 32
+END

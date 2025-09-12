@@ -1,0 +1,12 @@
+CREATE tabla_B:db_B
+WAIT 2000
+WRITE tabla_B:db_B 0 "datos_largos_que_toman_tiempo_B1"
+WAIT 2000
+WRITE tabla_B:db_B 64 "datos_largos_que_toman_tiempo_B2"
+WAIT 2000
+WRITE tabla_B:db_B 128 "datos_largos_que_toman_tiempo_B3"
+WAIT 2000
+READ tabla_B:db_B 0 192
+WAIT 1000
+COMMIT tabla_B:db_B
+END

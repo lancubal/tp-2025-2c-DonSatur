@@ -1,0 +1,5 @@
+CREATE productos:productos_db
+WRITE productos:productos_db 0 "producto1,descripcion_producto"
+READ productos:productos_db 0 16
+WAIT 1000
+END

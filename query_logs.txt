@@ -1,0 +1,7 @@
+CREATE logs:sistema_eventos
+TRUNCATE logs:sistema_eventos 1024
+WRITE logs:sistema_eventos 0 2025-09-08_10:30:15_LOGIN_usuario_admin
+WRITE logs:sistema_eventos 50 2025-09-08_10:35:22_QUERY_ejecutada_exitosamente
+READ logs:sistema_eventos 0 100
+COMMIT logs:sistema_eventos
+END
