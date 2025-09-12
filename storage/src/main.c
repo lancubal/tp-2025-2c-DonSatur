@@ -1,5 +1,6 @@
 #include "storage_config.h"
 #include "storage_conexion.h"
+#include "storage_utils.h"
 #include <utils/config.h>
 #include <utils/logger.h>
 #include <pthread.h>
@@ -28,10 +29,21 @@ int main(int argc, char* argv[])
     log_debug(logger, "Iniciando módulo storage");
     log_debug(logger, "Configuración storage cargada correctamente");
 
+
+    // Inicializar o cargar estructuras del FS según fresh_start
+    if (storage_config->fresh_start) {
+        log_info(logger, "Inicializando File System (FRESH_START)");
+        inicializar_estructuras_fs();
+    } else {
+        log_info(logger, "Cargando estructuras existentes del File System");
+        cargar_estructuras_fs();
+    }
+
     iniciarConexiones();
 
     while(server_escuchar("Servidor Storage"));
 
     log_debug(logger, "Finalizando módulo storage");
     fin_conexion();
+
 }
