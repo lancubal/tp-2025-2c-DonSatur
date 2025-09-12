@@ -39,7 +39,6 @@ void inicializar_estructuras_fs() {
     f = fopen(hashindex_path, "a"); if (f) fclose(f);
 
     // Crear directorios nativos si no existen
-    // Crear directorios nativos si no existen, sin usar macros
     int status;
 
 #ifdef _WIN32
