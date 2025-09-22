@@ -8,7 +8,7 @@ t_memoria_interna* memoria_interna = NULL;
 void inicializar_memoria() {
     // TODO: Implementar inicialización completa de memoria
     // Por ahora solo creamos la estructura básica
-    memoria_interna = malloc(sizeof(t_memoria_interna));
+    memoria_interna = malloc(sizeof(t_memoria_interna)); // Preguntar si esto esta bien, no sería worker_config->tam_memoria o similar
 
     log_info(logger, "Memoria interna inicializada (MOCK)");
 }

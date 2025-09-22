@@ -13,6 +13,10 @@
 t_log *logger = NULL;
 worker_config_t *worker_config = NULL;
 char *worker_id = NULL;
+t_list* filesTags_en_memoria = NULL; // Lista global de filestags
+void* espacio_usuario = NULL; // Espacio de memoria destinado al usuario 
+
+
 
 int main(int argc, char *argv[])
 {

@@ -1,0 +1,7 @@
+{
+    "files.associations": {
+        "stdio.h": "c",
+        "worker_config.h": "c",
+        "logger.h": "c"
+    }
+}
