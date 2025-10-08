@@ -1,0 +1,314 @@
+#include "storage_filesystem.h"
+#include <commons/string.h>
+#include <commons/log.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// Variables globales del FS
+superblock_t* fs_superblock = NULL;
+bitmap_t* fs_bitmap = NULL;
+hash_index_t* fs_hash_index = NULL;
+
+// ========== FUNCIONES DEL SUPERBLOCK ==========
+
+superblock_t* crear_superblock(int fs_size, int block_size) {
+    superblock_t* superblock = malloc(sizeof(superblock_t));
+    if (!superblock) return NULL;
+    
+    superblock->fs_size = fs_size;
+    superblock->block_size = block_size;
+    superblock->total_blocks = fs_size / block_size;
+    
+    return superblock;
+}
+
+void liberar_superblock(superblock_t* superblock) {
+    if (superblock) {
+        free(superblock);
+    }
+}
+
+bool cargar_superblock_desde_archivo(const char* path) {
+    FILE* file = fopen(path, "r");
+    if (!file) return false;
+    
+    int fs_size, block_size;
+    if (fscanf(file, "FS_SIZE=%d\nBLOCK_SIZE=%d\n", &fs_size, &block_size) != 2) {
+        fclose(file);
+        return false;
+    }
+    
+    fclose(file);
+    
+    // Liberar superblock anterior si existe
+    if (fs_superblock) {
+        liberar_superblock(fs_superblock);
+    }
+    
+    fs_superblock = crear_superblock(fs_size, block_size);
+    return fs_superblock != NULL;
+}
+
+bool guardar_superblock_en_archivo(const char* path) {
+    if (!fs_superblock) return false;
+    
+    FILE* file = fopen(path, "w");
+    if (!file) return false;
+    
+    fprintf(file, "FS_SIZE=%d\n", fs_superblock->fs_size);
+    fprintf(file, "BLOCK_SIZE=%d\n", fs_superblock->block_size);
+    
+    fclose(file);
+    return true;
+}
+
+// ========== FUNCIONES DEL BITMAP ==========
+
+bitmap_t* crear_bitmap(int total_blocks) {
+    bitmap_t* bitmap = malloc(sizeof(bitmap_t));
+    if (!bitmap) return NULL;
+    
+    bitmap->total_bits = total_blocks;
+    bitmap->size_bytes = (total_blocks + 7) / 8; // Redondear hacia arriba
+    bitmap->data = calloc(bitmap->size_bytes, 1); // Inicializar en 0 (libre)
+    
+    if (!bitmap->data) {
+        free(bitmap);
+        return NULL;
+    }
+    
+    return bitmap;
+}
+
+void liberar_bitmap(bitmap_t* bitmap) {
+    if (bitmap) {
+        if (bitmap->data) {
+            free(bitmap->data);
+        }
+        free(bitmap);
+    }
+}
+
+bool cargar_bitmap_desde_archivo(const char* path) {
+    FILE* file = fopen(path, "rb");
+    if (!file) return false;
+    
+    // Obtener tamaño del archivo
+    fseek(file, 0, SEEK_END);
+    long file_size = ftell(file);
+    fseek(file, 0, SEEK_SET);
+    
+    if (file_size <= 0) {
+        fclose(file);
+        return false;
+    }
+    
+    // Liberar bitmap anterior si existe
+    if (fs_bitmap) {
+        liberar_bitmap(fs_bitmap);
+    }
+    
+    fs_bitmap = malloc(sizeof(bitmap_t));
+    if (!fs_bitmap) {
+        fclose(file);
+        return false;
+    }
+    
+    fs_bitmap->size_bytes = file_size;
+    fs_bitmap->total_bits = file_size * 8;
+    fs_bitmap->data = malloc(file_size);
+    
+    if (!fs_bitmap->data) {
+        free(fs_bitmap);
+        fs_bitmap = NULL;
+        fclose(file);
+        return false;
+    }
+    
+    size_t read_bytes = fread(fs_bitmap->data, 1, file_size, file);
+    fclose(file);
+    
+    return read_bytes == file_size;
+}
+
+bool guardar_bitmap_en_archivo(const char* path) {
+    if (!fs_bitmap) return false;
+    
+    FILE* file = fopen(path, "wb");
+    if (!file) return false;
+    
+    size_t written = fwrite(fs_bitmap->data, 1, fs_bitmap->size_bytes, file);
+    fclose(file);
+    
+    return written == fs_bitmap->size_bytes;
+}
+
+bool marcar_bloque_ocupado(int block_number) {
+    if (!fs_bitmap || block_number < 0 || block_number >= fs_bitmap->total_bits) {
+        return false;
+    }
+    
+    int byte_index = block_number / 8;
+    int bit_index = block_number % 8;
+    
+    fs_bitmap->data[byte_index] |= (1 << bit_index);
+    return true;
+}
+
+bool marcar_bloque_libre(int block_number) {
+    if (!fs_bitmap || block_number < 0 || block_number >= fs_bitmap->total_bits) {
+        return false;
+    }
+    
+    int byte_index = block_number / 8;
+    int bit_index = block_number % 8;
+    
+    fs_bitmap->data[byte_index] &= ~(1 << bit_index);
+    return true;
+}
+
+bool esta_bloque_ocupado(int block_number) {
+    if (!fs_bitmap || block_number < 0 || block_number >= fs_bitmap->total_bits) {
+        return false;
+    }
+    
+    int byte_index = block_number / 8;
+    int bit_index = block_number % 8;
+    
+    return (fs_bitmap->data[byte_index] & (1 << bit_index)) != 0;
+}
+
+int buscar_bloque_libre() {
+    if (!fs_bitmap) return -1;
+    
+    for (int i = 0; i < fs_bitmap->total_bits; i++) {
+        if (!esta_bloque_ocupado(i)) {
+            return i;
+        }
+    }
+    
+    return -1; // No hay bloques libres
+}
+
+// ========== FUNCIONES DEL ÍNDICE DE HASH ==========
+
+hash_index_t* crear_hash_index() {
+    hash_index_t* index = malloc(sizeof(hash_index_t));
+    if (!index) return NULL;
+    
+    index->hash_to_block = dictionary_create();
+    index->block_to_hash = dictionary_create();
+    
+    if (!index->hash_to_block || !index->block_to_hash) {
+        if (index->hash_to_block) dictionary_destroy(index->hash_to_block);
+        if (index->block_to_hash) dictionary_destroy(index->block_to_hash);
+        free(index);
+        return NULL;
+    }
+    
+    return index;
+}
+
+void liberar_hash_index(hash_index_t* index) {
+    if (index) {
+        if (index->hash_to_block) {
+            dictionary_destroy_and_destroy_elements(index->hash_to_block, free);
+        }
+        if (index->block_to_hash) {
+            dictionary_destroy_and_destroy_elements(index->block_to_hash, free);
+        }
+        free(index);
+    }
+}
+
+bool cargar_hash_index_desde_archivo(const char* path) {
+    FILE* file = fopen(path, "r");
+    if (!file) return false;
+    
+    // Liberar índice anterior si existe
+    if (fs_hash_index) {
+        liberar_hash_index(fs_hash_index);
+    }
+    
+    fs_hash_index = crear_hash_index();
+    if (!fs_hash_index) {
+        fclose(file);
+        return false;
+    }
+    
+    char line[256];
+    while (fgets(line, sizeof(line), file)) {
+        // Formato esperado: "hash=block_number\n"
+        char* equals = strchr(line, '=');
+        if (equals) {
+            *equals = '\0';
+            char* hash = line;
+            int block_number = atoi(equals + 1);
+            agregar_hash_entry(hash, block_number);
+        }
+    }
+    
+    fclose(file);
+    return true;
+}
+
+bool guardar_hash_index_en_archivo(const char* path) {
+    if (!fs_hash_index) return false;
+    
+    FILE* file = fopen(path, "w");
+    if (!file) return false;
+    
+    // TODO: Implementar iteración sobre el diccionario para guardar todas las entradas
+    // Por ahora, el archivo se mantiene como está (puede estar vacío)
+    
+    fclose(file);
+    return true;
+}
+
+void agregar_hash_entry(const char* hash, int block_number) {
+    if (!fs_hash_index || !hash) return;
+    
+    char* hash_copy = strdup(hash);
+    int* block_ptr = malloc(sizeof(int));
+    *block_ptr = block_number;
+    
+    char* block_str = string_from_format("%d", block_number);
+    char* hash_copy2 = strdup(hash);
+    
+    dictionary_put(fs_hash_index->hash_to_block, hash_copy, block_ptr);
+    dictionary_put(fs_hash_index->block_to_hash, block_str, hash_copy2);
+    
+    free(block_str);
+}
+
+int buscar_bloque_por_hash(const char* hash) {
+    if (!fs_hash_index || !hash) return -1;
+    
+    int* block_ptr = dictionary_get(fs_hash_index->hash_to_block, (char*)hash);
+    return block_ptr ? *block_ptr : -1;
+}
+
+char* buscar_hash_por_bloque(int block_number) {
+    if (!fs_hash_index) return NULL;
+    
+    char* block_str = string_from_format("%d", block_number);
+    char* hash = dictionary_get(fs_hash_index->block_to_hash, block_str);
+    free(block_str);
+    
+    return hash ? strdup(hash) : NULL;
+}
+
+void eliminar_hash_entry(int block_number) {
+    if (!fs_hash_index) return;
+    
+    char* block_str = string_from_format("%d", block_number);
+    char* hash = dictionary_get(fs_hash_index->block_to_hash, block_str);
+    
+    if (hash) {
+        dictionary_remove(fs_hash_index->hash_to_block, hash);
+        dictionary_remove(fs_hash_index->block_to_hash, block_str);
+    }
+    
+    free(block_str);
+}

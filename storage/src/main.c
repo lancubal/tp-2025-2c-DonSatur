@@ -44,6 +44,10 @@ int main(int argc, char* argv[])
     while(server_escuchar("Servidor Storage"));
 
     log_debug(logger, "Finalizando módulo storage");
+    
+    // Liberar estructuras del FS
+    liberar_estructuras_fs();
+    
     fin_conexion();
 
 }

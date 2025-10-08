@@ -1,0 +1,65 @@
+#ifndef STORAGE_FILESYSTEM_H
+#define STORAGE_FILESYSTEM_H
+
+#include <stdint.h>
+#include <stdbool.h>
+#include <commons/collections/dictionary.h>
+
+// Estructura del superblock
+typedef struct {
+    int fs_size;        // Tamaño total del FS en bytes
+    int block_size;     // Tamaño de cada bloque en bytes
+    int total_blocks;   // Número total de bloques
+} superblock_t;
+
+// Estructura para el bitmap
+typedef struct {
+    uint8_t* data;      // Array de bits (como bytes)
+    int size_bytes;     // Tamaño en bytes del bitmap
+    int total_bits;     // Número total de bits/bloques
+} bitmap_t;
+
+// Estructura para entrada del índice de hash
+typedef struct {
+    char* hash_md5;     // Hash MD5 del bloque (32 chars + null terminator)
+    int block_number;   // Número del bloque físico
+} hash_entry_t;
+
+// Estructura para el índice de hash de bloques
+typedef struct {
+    t_dictionary* hash_to_block;    // hash -> block_number
+    t_dictionary* block_to_hash;    // block_number -> hash
+} hash_index_t;
+
+// Variables globales del FS
+extern superblock_t* fs_superblock;
+extern bitmap_t* fs_bitmap;
+extern hash_index_t* fs_hash_index;
+
+// Funciones para manejo del superblock
+superblock_t* crear_superblock(int fs_size, int block_size);
+void liberar_superblock(superblock_t* superblock);
+bool cargar_superblock_desde_archivo(const char* path);
+bool guardar_superblock_en_archivo(const char* path);
+
+// Funciones para manejo del bitmap
+bitmap_t* crear_bitmap(int total_blocks);
+void liberar_bitmap(bitmap_t* bitmap);
+bool cargar_bitmap_desde_archivo(const char* path);
+bool guardar_bitmap_en_archivo(const char* path);
+bool marcar_bloque_ocupado(int block_number);
+bool marcar_bloque_libre(int block_number);
+bool esta_bloque_ocupado(int block_number);
+int buscar_bloque_libre();
+
+// Funciones para manejo del índice de hash
+hash_index_t* crear_hash_index();
+void liberar_hash_index(hash_index_t* index);
+bool cargar_hash_index_desde_archivo(const char* path);
+bool guardar_hash_index_en_archivo(const char* path);
+void agregar_hash_entry(const char* hash, int block_number);
+int buscar_bloque_por_hash(const char* hash);
+char* buscar_hash_por_bloque(int block_number);
+void eliminar_hash_entry(int block_number);
+
+#endif // STORAGE_FILESYSTEM_H
