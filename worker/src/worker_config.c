@@ -10,6 +10,7 @@ worker_config_t *cargar_configuracion_worker(char *path)
     worker_config->ip_storage = string_duplicate(config_get_string_value(config, "IP_STORAGE"));
     worker_config->puerto_storage = string_duplicate(config_get_string_value(config, "PUERTO_STORAGE"));
     worker_config->tam_memoria = config_get_int_value(config, "TAM_MEMORIA");
+    worker_config->tam_pagina = config_get_int_value(config, "TAM_PAGINA");
     worker_config->retardo_memoria = config_get_int_value(config, "RETARDO_MEMORIA");
     worker_config->algoritmo_reemplazo = string_duplicate(config_get_string_value(config, "ALGORITMO_REEMPLAZO"));
     worker_config->path_queries = string_duplicate(config_get_string_value(config, "PATH_QUERIES"));
