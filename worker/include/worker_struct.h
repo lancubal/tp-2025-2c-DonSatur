@@ -23,20 +23,14 @@ extern void* espacio_usuario;
 // Representacion de un proceso en memoria
 typedef struct {
     int PID; //identificador 
-    void espacio_asignado; //Puntero al espacio asignado en memoria 
-    size_t size; // tamanio del espacio asignado 
-    instrucciones_t* instrucciones; // instrucciones del proceso(no se si va)
-    tabla_pagina_t* tabla_raiz;
+    size_t cantidad_de_paginas; 
+    instrucciones_t* instrucciones; // instruccasignado iones del proceso(no se si va)
+    tabla_pagina_t* tabla_de_paginas; //Puntero al espacio asignado en memoria 
 } filesTags_memoria_t;
 
-
-typedef struct pagina {
-    int frame; // Marco 
-} pagina_t;
-
 typedef struct tabla_pagina {
-    void** entradas;
-    int nivel;
+    int frame; // marco en donde se encuentra la pagina 
+    int bitDePresencia; // 0 o 1 
 } tabla_pagina_t;
 
 typedef struct {

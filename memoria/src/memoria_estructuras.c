@@ -105,7 +105,7 @@ direccion_virtual_t descomponer_direccion(size_t direccion, int niveles, int ent
     dv.entradas = malloc(sizeof(int) * niveles);
 
     // Calcular el tamaño de página para el desplazamiento
-    int tam_pagina = 1 << bits_desplazamiento;
+    int tam_pagina = 1 << bits_desplazamiento; 
 
     // El desplazamiento es el resto de dividir por el tamaño de página
     dv.desplazamiento = direccion % tam_pagina;
@@ -192,48 +192,6 @@ int traducir_direccion(proceso_memoria_t* proceso, size_t direccion_virtual, int
     return 0;
 }
 
-/**
- * Inicializa las métricas de un proceso.
- *
- * @param PID   PID del proceso.
- * @return      Puntero a la estructura de métricas inicializada.
- */
-metricas_proceso_t* inicializar_metricas(int PID) {
-    metricas_proceso_t* metricas = malloc(sizeof(metricas_proceso_t));
-    metricas->PID = PID;
-    metricas->accesos_tablas_paginas = 0;
-    metricas->instrucciones_solicitadas = 0;
-    metricas->bajadas_a_swap = 0;
-    metricas->subidas_a_memoria = 0;
-    metricas->lecturas_memoria = 0;
-    metricas->escrituras_memoria = 0;
-    return metricas;
-}
-
-/**
- * Loggea las métricas de un proceso.
- *
- * @param metricas  Puntero a la estructura de métricas del proceso.
- */
-void loggear_metricas(metricas_proceso_t* metricas) {
-    log_debug(logger, "Métricas del proceso con PID %d:", metricas->PID);
-    log_debug(logger, "Accesos a tablas de páginas: %d", metricas->accesos_tablas_paginas);
-    log_debug(logger, "Instrucciones solicitadas: %d", metricas->instrucciones_solicitadas);
-    log_debug(logger, "Bajadas a SWAP: %d", metricas->bajadas_a_swap);
-    log_debug(logger, "Subidas a memoria principal: %d", metricas->subidas_a_memoria);
-    log_debug(logger, "Lecturas de memoria: %d", metricas->lecturas_memoria);
-    log_debug(logger, "Escrituras de memoria: %d", metricas->escrituras_memoria);
-}
-
-/**
- * Libera la estructura de métricas de un proceso.
- *
- * @param metricas  Puntero a la estructura de métricas a liberar.
- */
-void liberar_metricas(metricas_proceso_t* metricas) {
-    free(metricas);
-}
-
 // Inicializar un proceso en memoria
 proceso_memoria_t* inicializar_proceso(int PID, size_t size) {
 
@@ -248,7 +206,7 @@ proceso_memoria_t* inicializar_proceso(int PID, size_t size) {
     proceso_memoria_t* proceso = malloc(sizeof(proceso_memoria_t));
     proceso->PID = PID;
     proceso->size = size;
-    proceso->metricas = inicializar_metricas(PID);
+
 
     proceso->tabla_raiz = calloc(1, sizeof(tabla_pagina_t));
     proceso->tabla_raiz->entradas = calloc(memoria_config->entradas_por_tabla, sizeof(void*));
