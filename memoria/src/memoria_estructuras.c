@@ -132,6 +132,7 @@ direccion_virtual_t descomponer_direccion(size_t direccion, int niveles, int ent
  * @param desplazamiento        Puntero de salida donde se guardará el desplazamiento dentro del frame.
  * @return                      0 si la traducción fue exitosa, -1 si hubo error (por ejemplo, página no asignada).
  */
+ int traducir_direccion_multinivel(filesTags_memoria_t *proceso, size_t direccion_virtual, int niveles, int entradas_por_tabla, int bits_desplazamiento, int *frame_final, int *desplazamiento_final) {
 int traducir_direccion(proceso_memoria_t* proceso, size_t direccion_virtual, int* frame, int* desplazamiento) {
     // Log de entrada con el PID y la dirección virtual a traducir
     log_debug(logger, "[traducir_direccion] Entrada: PID=%d, direccion_virtual=%zu", proceso->PID, direccion_virtual);
