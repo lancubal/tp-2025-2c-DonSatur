@@ -1,9 +1,9 @@
-#include "worker_estruc.h"
+#include "worker_struct.h"
 
-t_bitarray* bitmap_frames;                    //Manipulación de un bloque de memoria a nivel de bits.
-extern marco_fisico_control_t* array_marcos_control; //control de marcos fisicos
+t_bitarray* bitmap_frames;                              //Manipulación de un bloque de memoria a nivel de bits.
+extern marco_fisico_control_t* array_marcos_control;    //control de marcos fisicos
 size_t cantidad_frames = 0;
-size_t TAMANIO_PAGINA_MOCK = 64;
+const TAMANIO_PAGINA_MOCK = 64;
 
 // Funcion de busqueda de fileTag en lista global 
 filesTags_memoria_t* buscar_fileTag(int PID) {
@@ -27,7 +27,7 @@ Este se encarga de administrarlos diciendo si esta libre u ocupado
 */
 
 void inicializar_bitmap_frames() {
-    cantidad_frames = worker_config->tam_memoria / worker_config->tam_pagina;
+    cantidad_frames = worker_config->tam_memoria / TAMANIO_PAGINA_MOCK;
     size_t bytes_bitmap = (cantidad_frames + 7) / 8; // ver
     bitmap_frames = bitrray_crate_with_mode(calloc(bytes_bitmap, 1), bytes_bitmap, LSB_FIRST); //Crea y devuelve un puntero a una estructura t_bitarray.
     array_marcos_control = calloc(cantidad_frames, sizeof(marco_fisico_control_t));
@@ -77,11 +77,11 @@ void liberar_frames_reservados(int* frames_a_liberar, size_t cantidad) {
 
 
 //inicializando filetag en memoria
-filesTags_memoria* inicializar_filetag(int PID, size_t tamanio_filetag_bytes) {
+filesTags_memoria_t* inicializar_filetag(int PID, size_t tamanio_filetag_bytes) {
     
     //no reservamos mas frames, ES A DEMANDA
 
-    fileTags_memoria_t* fileTag = malloc(sizeof(fileTags_memoria_t));
+    filesTags_memoria_t* fileTag = malloc(sizeof(filesTags_memoria_t));
     if(fileTag == NULL){
         return NULL;
     }
@@ -89,7 +89,7 @@ filesTags_memoria* inicializar_filetag(int PID, size_t tamanio_filetag_bytes) {
     fileTag->PID = PID;
     fileTag->tamanio = tamanio_filetag_bytes;
 
-    size_t tam_pagina = TAMANIO_PAGINA_MOCK;
+    const tam_pagina = TAMANIO_PAGINA_MOCK;
     size_t cant_Pag = ceil((double)tamanio_filetag_bytes / tam_pagina);
 
     //Asignar e inicializar la Tabla de Páginas (UN SOLO NIVEL)
@@ -104,12 +104,12 @@ filesTags_memoria* inicializar_filetag(int PID, size_t tamanio_filetag_bytes) {
     for (size_t i = 0; i < cant_Pag; i++) {
         tabla_pagina_t* entrada = &fileTag->tabla_de_paginas[i];
 
-        entrada->frame = -1;                 // No asignado
-        entrada->bitDePresencia = false;     // AUSENTE
-        entrada->bitDeModificacion = false;  // Limpio
-        entrada->bitDeUso = false;           // No usado
-        entrada->ultima_referencia = 0;      // Nunca accedida
-        entrada->numero_pagina_virtual = i;  // El índice 'i' es el nro de página/bloque lógico
+        entrada->frame = -1;                    // No asignado
+        entrada->bit_de_Presencia = false;      // AUSENTE
+        entrada->bit_de_Modificacion = false;   // Limpio
+        entrada->bit_de_Uso = false;            // No usado
+        entrada->ultima_referencia = 0;         // Nunca accedida
+        entrada->numero_de_pagina_virtual = i;  // El índice 'i' es el nro de página/bloque lógico
     }
    
     //Limpieza
@@ -163,7 +163,7 @@ direccion_fisica_t traducir_direccion(int PID, int direccion_logica) {
 
     // 4. Verificar Presencia (Page Fault)
     
-    if (!entrada->bitDePresencia) {
+    if (!entrada->bit_de_Presencia) {
         log_warning(logger, "Page Fault detectado para PID %d, Página %d. Llamando a manejador.", PID, nro_pagina_virtual);
         
         // Llama al manejador para resolver el fallo.
@@ -182,7 +182,7 @@ direccion_fisica_t traducir_direccion(int PID, int direccion_logica) {
     resultado.nro_frame = nro_frame;
 
     // Actualizar Bit de Uso y el timestamp para LRU/CLOCK-M
-    entrada->bitDeUso = true;
+    entrada->bit_de_Uso = true;
     entrada->ultima_referencia = time(NULL);
 
     // *La dirección física real es: espacio_usuario + (nro_frame * tam_pagina) + desplazamiento*
@@ -194,7 +194,7 @@ direccion_fisica_t traducir_direccion(int PID, int direccion_logica) {
 // Retorna un puntero al marco de control de la página víctima (LRU)
 marco_fisico_control_t* elegir_victima_lru() {
     marco_fisico_control_t* victima_candidata = NULL;
-    time_t tiempo_mas_antiguo = LONG_MAX; // Inicializamos con un valor muy grande
+    time_t tiempo_mas_antiguo = LONG_MAX; // Inicializamos en el valor mas grande
 
     // Iteramos sobre todos los marcos físicos (índices 0 a cantidad_frames - 1)
     for (int i = 0; i < cantidad_frames; i++) {
@@ -206,7 +206,7 @@ marco_fisico_control_t* elegir_victima_lru() {
             tabla_pagina_t* entrada = marco_control->entrada_asociada;
 
             // Comparamos el tiempo de última referencia
-            if (entrada->ultima_referencia < tiempo_mas_antiguo) {
+            if (entrada->ultima_referencia < tiempo_mas_antiguo) { // siempre la primera va a ser mas chica 
                 tiempo_mas_antiguo = entrada->ultima_referencia;
                 victima_candidata = marco_control;
             }
@@ -239,18 +239,11 @@ int manejar_page_fault(int PID, tabla_pagina_t* entrada_fallida) {
         marco_fisico_control_t* marco_victima = elegir_victima_lru();
         frame_asignado = marco_victima->entrada_asociada->frame; // El frame físico a reutilizar
         
-        // 1.1. IMPACTAR A STORAGE si la víctima estaba MODIFICADA (Dirty Bit = 1)
+        // 1.1. IMPACTAR A STORAGE si la víctima estaba MODIFICADA (Dirty Bit = 1) //hacer
         tabla_pagina_t* entrada_victima = marco_victima->entrada_asociada;
 
-        if (entrada_victima->bitDeModificacion) {
-            log_warning(logger, "Víctima sucia (PID %d, Pág %d). Impactando a Storage...", 
-                        marco_victima->PID_propietario, marco_victima->numero_pagina_virtual);
-            
-            // ** MOCK - INTERACCIÓN CON STORAGE (Persistencia) 
-        }
-
         // 1.2. LIBERAR el marco en la tabla de la víctima (actualizar su tabla)
-        entrada_victima->bitDePresencia = false;
+        entrada_victima->bit_de_Presencia = false;
         entrada_victima->frame = -1; // Desvinculamos el marco
         // 1.3. El bitmap_frames NO se toca, ya que el marco sigue OCUPADO (por la nueva página).
     }
@@ -259,21 +252,21 @@ int manejar_page_fault(int PID, tabla_pagina_t* entrada_fallida) {
 
     // ** MOCK - INTERACCIÓN CON STORAGE (Carga) **
     log_info(logger, "Cargando página (PID %d, Pág %d) de Storage al Frame %d.", 
-             PID, entrada_fallida->numero_pagina_virtual, frame_asignado);
+             PID, entrada_fallida->numero_de_pagina_virtual, frame_asignado);
             
     // 3. ACTUALIZAR LAS ESTRUCTURAS DE CONTROL DE LA NUEVA PÁGINA
     
     // 3.1. Actualizar la ENTRADA DE TABLA de la nueva página (la que falló)
     entrada_fallida->frame = frame_asignado;
-    entrada_fallida->bitDePresencia = true;
-    entrada_fallida->bitDeUso = true;                   // Se acaba de usar
-    entrada_fallida->bitDeModificacion = false;         // Se carga limpia
+    entrada_fallida->bit_de_Presencia = true;
+    entrada_fallida->bit_de_Uso = true;                   // Se acaba de usar
+    entrada_fallida->bit_de_Modificacion = false;         // Se carga limpia
     entrada_fallida->ultima_referencia = time(NULL);    // Actualizar timestamp LRU
     
     // 3.2. Actualizar el control del MARCO FÍSICO
     marco_fisico_control_t* marco_control = &array_marcos_control[frame_asignado];
     marco_control->PID_propietario = PID;
-    marco_control->numero_pagina_virtual = entrada_fallida->numero_pagina_virtual;
+    marco_control->entrada_asociada->numero_de_pagina_virtual = entrada_fallida->numero_de_pagina_virtual;
     marco_control->entrada_asociada = entrada_fallida;
 
     return frame_asignado;
