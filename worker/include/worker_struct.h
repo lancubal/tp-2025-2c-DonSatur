@@ -17,9 +17,6 @@
 #include <semaphore.h>
 #include "worker_config.h"
 
-extern t_list* filesTags_memoria;
-extern void* espacio_usuario;
-
 typedef struct tabla_pagina {
     int frame;                      // marco en donde se encuentra la pagina
     bool bit_de_Presencia;          // 1 si esta en memoria
@@ -49,6 +46,16 @@ typedef struct {
     char* tag;
     tabla_pagina_t* entrada_asociada; // Puntero a la entrada de tabla de página del FileTag.
 } marco_fisico_control_t;
+
+/**
+ * @brief Inicializa el subsistema de memoria interna
+ */
+void inicializar_memoria();
+
+/**
+ * @brief Finaliza el subsistema de memoria interna
+ */
+void finalizar_memoria();
 
 
 /*
@@ -123,4 +130,42 @@ int manejar_page_fault(filesTag_memoria_t* fileTag, tabla_pagina_t* entrada_fall
     * @return true si la operación fue exitosa, false en caso contrario
 */
 bool cargar_pagina_desde_storage(filesTag_memoria_t* fileTag, tabla_pagina_t* entrada, int frame_asignado);
+
+/*
+    * @brief Lee datos de un FileTag en memoria
+    * @param fileTag Puntero al FileTag en memoria
+    * @param direccion_base Dirección base desde donde leer
+    * @param buffer Buffer donde almacenar los datos leídos
+    * @param bytes Cantidad de bytes a leer
+    * @return true si la lectura fue exitosa, false en caso contrario
+*/
+bool leer(filesTag_memoria_t* fileTag, int direccion_base, char* buffer, int bytes);
+
+/*
+    * @brief Escribe datos en un FileTag en memoria
+    * @param fileTag Puntero al FileTag en memoria
+    * @param direccion_base Dirección base desde donde escribir
+    * @param datos Datos a escribir
+    * @param bytes Cantidad de bytes a escribir
+    * @return true si la escritura fue exitosa, false en caso contrario
+*/
+bool escribir(filesTag_memoria_t* fileTag, int direccion_base, char* datos, int bytes);
+
+// ==================== FUNCIONES DE DIAGNÓSTICO ====================
+
+/**
+ * @brief Muestra todos los FileTags cargados en memoria
+ */
+void mostrar_filetags_en_memoria();
+
+/**
+ * @brief Muestra la tabla de páginas y el estado de cada registro para un FileTag
+ * @param ft Puntero al FileTag
+ */
+void mostrar_tabla_paginas_filetag(filesTag_memoria_t* ft);
+
+/**
+ * @brief Muestra el estado del bitmap de frames
+ */
+void mostrar_estado_bitmap();
 #endif
