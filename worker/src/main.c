@@ -1,7 +1,9 @@
 #include <worker_config.h>
 #include "worker_conexion.h"
 #include "ciclo_de_instruccion.h"
+// TODO: Quedarse con worker memoria o worker struct
 #include "worker_memoria.h"
+#include "worker_struct.h"
 #include <utils/config.h>
 #include <utils/logger.h>
 #include <pthread.h>
@@ -13,6 +15,7 @@
 t_log *logger = NULL;
 worker_config_t *worker_config = NULL;
 char *worker_id = NULL;
+t_list* filesTags_memoria = NULL;
 
 int main(int argc, char *argv[])
 {
