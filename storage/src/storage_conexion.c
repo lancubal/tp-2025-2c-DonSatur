@@ -105,6 +105,31 @@ bool manejar_storage_tag(const char* archivo_origen, const char* tag_origen, con
     return success;
 }
 
+bool manejar_storage_commit(const char* archivo, const char* tag) {
+    if (!archivo || !tag) {
+        log_error(logger, "[MANEJAR STORAGE COMMIT] Parámetros inválidos");
+        return false;
+    }
+
+    log_debug(logger, "[MANEJAR STORAGE COMMIT] Confirmando %s:%s", archivo, tag);
+
+    // Verificar que el tag existe
+    if (!existe_tag(archivo, tag)) {
+        log_error(logger, "[MANEJAR STORAGE COMMIT] Tag %s:%s no existe", archivo, tag);
+        return false;
+    }
+
+    bool success = commit_tag(archivo, tag);
+
+    if (success) {
+        log_debug(logger, "[MANEJAR STORAGE COMMIT] %s:%s confirmado exitosamente", archivo, tag);
+    } else {
+        log_error(logger, "[MANEJAR STORAGE COMMIT] Error al confirmar %s:%s", archivo, tag);
+    }
+
+    return success;
+}
+
 void iniciarConexiones()
 {
     storageSocket = iniciarServerProceso(storage_config->puerto_escucha, "Storage");
@@ -253,12 +278,27 @@ void procesar_conexion(void *void_args)
         case STORAGE_COMMIT:
         {
             log_debug(logger, "Recibido STORAGE_COMMIT");
-            sleep(5); // Simular 5 segundos de procesamiento
 
-            // Respuesta mock exitosa
-            t_packet* response = create_packet(OK, 0, NULL, NULL);
+            // Deserializar los datos recibidos
+            t_storage_file_op commit_request;
+            deserialize_storage_file_op((char*)packet->payload, packet->payload_size, &commit_request);
+
+            // Aplicar retardo de operación configurado
+            usleep(storage_config->retardo_operacion * 1000);
+
+            // Ejecutar la operación
+            bool success = manejar_storage_commit(commit_request.archivo, commit_request.tag);
+
+            // Preparar respuesta
+            OP_CODES response_code = success ? OK : ERROR_OP;
+            t_packet* response = create_packet(response_code, 0, NULL, NULL);
             send_packet(cliente_socket, response);
             destroy_packet(response);
+
+            // Liberar memoria de la deserialización
+            if (commit_request.archivo) free(commit_request.archivo);
+            if (commit_request.tag) free(commit_request.tag);
+
             break;
         }
         case STORAGE_FLUSH:

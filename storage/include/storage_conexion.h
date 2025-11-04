@@ -25,5 +25,6 @@ void fin_conexion();
 bool manejar_storage_create(const char* archivo, const char* tag);
 bool manejar_storage_truncate(const char* archivo, const char* tag, int tamaño);
 bool manejar_storage_tag(const char* archivo_origen, const char* tag_origen, const char* archivo_destino, const char* tag_destino);
+bool manejar_storage_commit(const char* archivo, const char* tag);
 
 #endif // STORAGE_CONEXION_H

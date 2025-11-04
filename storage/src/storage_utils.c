@@ -1,5 +1,121 @@
 #include "storage_utils.h"
 
+// Función auxiliar para eliminar recursivamente un directorio
+bool eliminar_directorio_recursivo(const char* path) {
+    if (!path) return false;
+
+    DIR* dir = opendir(path);
+    if (!dir) {
+        // Si no existe, consideramos que es exitoso
+        return true;
+    }
+
+    struct dirent* entry;
+    bool success = true;
+
+    while ((entry = readdir(dir)) != NULL) {
+        // Saltar . y ..
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
+            continue;
+        }
+
+        char* full_path = string_from_format("%s/%s", path, entry->d_name);
+        if (!full_path) {
+            success = false;
+            continue;
+        }
+
+        struct stat st;
+        if (stat(full_path, &st) == 0) {
+            if (S_ISDIR(st.st_mode)) {
+                // Es un directorio, eliminar recursivamente
+                if (!eliminar_directorio_recursivo(full_path)) {
+                    success = false;
+                }
+            } else {
+                // Es un archivo, eliminarlo
+                if (remove(full_path) != 0) {
+                    log_warning(logger, "No se pudo eliminar archivo: %s", full_path);
+                    success = false;
+                }
+            }
+        }
+
+        free(full_path);
+    }
+
+    closedir(dir);
+
+    // Eliminar el directorio vacío
+    if (rmdir(path) != 0) {
+        log_warning(logger, "No se pudo eliminar directorio: %s", path);
+        success = false;
+    }
+
+    return success;
+}
+
+// Función auxiliar para limpiar todo el directorio del FS excepto superblock.config
+bool limpiar_directorio_fs(const char* root_path) {
+    if (!root_path) return false;
+
+    DIR* dir = opendir(root_path);
+    if (!dir) {
+        // Si no existe, crear el directorio
+        return mkdir(root_path, 0777) == 0;
+    }
+
+    struct dirent* entry;
+    bool success = true;
+
+    log_debug(logger, "Limpiando directorio: %s", root_path);
+
+    while ((entry = readdir(dir)) != NULL) {
+        // Saltar . y ..
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
+            continue;
+        }
+
+        // PRESERVAR superblock.config
+        if (strcmp(entry->d_name, "superblock.config") == 0) {
+            log_debug(logger, "Preservando: %s", entry->d_name);
+            continue;
+        }
+
+        char* full_path = string_from_format("%s/%s", root_path, entry->d_name);
+        if (!full_path) {
+            success = false;
+            continue;
+        }
+
+        struct stat st;
+        if (stat(full_path, &st) == 0) {
+            if (S_ISDIR(st.st_mode)) {
+                // Es un directorio, eliminar recursivamente
+                if (eliminar_directorio_recursivo(full_path)) {
+                    log_debug(logger, "Directorio eliminado: %s", entry->d_name);
+                } else {
+                    log_warning(logger, "Error al eliminar directorio: %s", entry->d_name);
+                    success = false;
+                }
+            } else {
+                // Es un archivo, eliminarlo
+                if (remove(full_path) == 0) {
+                    log_debug(logger, "Archivo eliminado: %s", entry->d_name);
+                } else {
+                    log_warning(logger, "Error al eliminar archivo: %s", entry->d_name);
+                    success = false;
+                }
+            }
+        }
+
+        free(full_path);
+    }
+
+    closedir(dir);
+    return success;
+}
+
 void inicializar_estructuras_fs() {
     // Obtiene el path raíz desde la configuración
     const char* root = storage_config->punto_montaje;
@@ -18,25 +134,12 @@ void inicializar_estructuras_fs() {
 
     log_debug(logger, "Iniciando formateo del FS (FRESH_START=TRUE)");
 
-    // PASO 1: Eliminar archivos preexistentes del FS (excepto superblock.config)
-    log_debug(logger, "Eliminando archivos preexistentes del FS");
+    // PASO 1: Limpiar completamente el directorio del FS (excepto superblock.config)
+    log_debug(logger, "Limpiando directorio del FS (preservando superblock.config)");
 
-    // Eliminar bitmap.bin si existe
-    if (access(bitmap_path, F_OK) == 0) {
-        remove(bitmap_path);
-        log_debug(logger, "Eliminado bitmap.bin preexistente");
+    if (!limpiar_directorio_fs(root)) {
+        log_warning(logger, "Hubo problemas al limpiar el directorio del FS, continuando...");
     }
-
-    // Eliminar blocks_hash_index.config si existe
-    if (access(hashindex_path, F_OK) == 0) {
-        remove(hashindex_path);
-        log_debug(logger, "Eliminado blocks_hash_index.config preexistente");
-    }
-
-    // TODO: Eliminar recursivamente directorios physical_blocks y files si existen
-    // Por ahora solo intentamos eliminar si están vacíos
-    rmdir(physical_blocks_dir);
-    rmdir(files_dir);
 
     // PASO 2: Crear directorio raíz si no existe
     mkdir(root, 0777);

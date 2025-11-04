@@ -14,6 +14,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 #include <errno.h>
+#include <dirent.h>
 
 // Firmas de funciones para inicializar/cargar estructuras del FS
 void inicializar_estructuras_fs();

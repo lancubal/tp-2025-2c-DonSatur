@@ -1231,3 +1231,119 @@ bool truncar_archivo(const char* filename, const char* tagname, int nuevo_tamañ
     liberar_tag_metadata(metadata);
     return success;
 }
+
+bool commit_tag(const char* filename, const char* tagname) {
+    if (!filename || !tagname) {
+        log_error(logger, "[COMMIT TAG] Parámetros inválidos");
+        return false;
+    }
+
+    // Verificar que el tag existe
+    if (!existe_tag(filename, tagname)) {
+        log_error(logger, "[COMMIT TAG] Tag %s:%s no existe", filename, tagname);
+        return false;
+    }
+
+    // Cargar metadata actual
+    tag_metadata_t* metadata;
+    if (!cargar_tag_metadata(filename, tagname, &metadata)) {
+        log_error(logger, "[COMMIT TAG] Error al cargar metadata de %s:%s", filename, tagname);
+        return false;
+    }
+
+    // Si ya está COMMITED, no hacer nada
+    if (metadata->estado == COMMITED) {
+        log_debug(logger, "[COMMIT TAG] %s:%s ya está en estado COMMITED", filename, tagname);
+        liberar_tag_metadata(metadata);
+        return true;
+    }
+
+    log_debug(logger, "[COMMIT TAG] Iniciando commit de %s:%s con %d bloques", filename, tagname, list_size(metadata->blocks));
+
+    // Por cada bloque lógico, aplicar deduplicación
+    int bloques_count = list_size(metadata->blocks);
+    for (int i = 0; i < bloques_count; i++) {
+        int* physical_block_ptr = list_get(metadata->blocks, i);
+        if (!physical_block_ptr) continue;
+
+        int physical_block_actual = *physical_block_ptr;
+
+        // Leer contenido del bloque físico actual
+        char buffer[fs_superblock->block_size];
+        if (!leer_bloque_fisico(physical_block_actual, buffer, fs_superblock->block_size)) {
+            log_warning(logger, "[COMMIT TAG] No se pudo leer bloque físico %d", physical_block_actual);
+            continue;
+        }
+
+        // Calcular hash del contenido
+        char* contenido_hash = calcular_hash_md5(buffer, fs_superblock->block_size);
+        if (!contenido_hash) {
+            log_warning(logger, "[COMMIT TAG] Error al calcular hash del bloque %d", physical_block_actual);
+            continue;
+        }
+
+        // Buscar si ya existe un bloque con este hash
+        int bloque_existente = buscar_bloque_por_hash(contenido_hash);
+
+        if (bloque_existente != -1 && bloque_existente != physical_block_actual) {
+            log_debug(logger, "[COMMIT TAG] Deduplicación: bloque %d -> bloque %d (hash: %.8s...)",
+                     physical_block_actual, bloque_existente, contenido_hash);
+
+            // Eliminar hard link actual
+            if (eliminar_hard_link_bloque(filename, tagname, i)) {
+                // Crear nuevo hard link al bloque existente
+                if (crear_hard_link_bloque(filename, tagname, i, bloque_existente)) {
+                    // Actualizar la metadata
+                    *physical_block_ptr = bloque_existente;
+
+                    // Verificar si el bloque físico actual puede liberarse
+                    int referencias = contar_referencias_bloque_fisico(physical_block_actual);
+                    if (referencias <= 1) {
+                        // Liberar el bloque físico que ya no se usa
+                        marcar_bloque_libre(physical_block_actual);
+                        eliminar_hash_entry(physical_block_actual);
+                        eliminar_bloque_fisico(physical_block_actual);
+                        log_debug(logger, "[COMMIT TAG] Bloque físico %d liberado (sin más referencias)", physical_block_actual);
+                    }
+                } else {
+                    log_warning(logger, "[COMMIT TAG] Error al crear hard link a bloque existente %d", bloque_existente);
+                    // Revertir: volver a crear el hard link original
+                    crear_hard_link_bloque(filename, tagname, i, physical_block_actual);
+                }
+            } else {
+                log_warning(logger, "[COMMIT TAG] Error al eliminar hard link del bloque %d", physical_block_actual);
+            }
+        } else if (bloque_existente == -1) {
+            // No existe duplicado, agregar hash al índice
+            agregar_hash_entry(contenido_hash, physical_block_actual);
+            log_debug(logger, "[COMMIT TAG] Hash agregado al índice: bloque %d (hash: %.8s...)",
+                     physical_block_actual, contenido_hash);
+        }
+        // Si bloque_existente == physical_block_actual, el bloque ya está en el índice
+
+        free(contenido_hash);
+    }
+
+    // Cambiar estado a COMMITED
+    metadata->estado = COMMITED;
+
+    // Guardar metadata actualizada
+    bool success = guardar_tag_metadata(filename, tagname, metadata);
+
+    if (success) {
+        // Sincronizar el índice de hash en disco
+        extern storage_config_t* storage_config;
+        char* hashindex_path = string_from_format("%s/blocks_hash_index.config", storage_config->punto_montaje);
+        if (hashindex_path) {
+            guardar_hash_index_en_archivo(hashindex_path);
+            free(hashindex_path);
+        }
+
+        log_debug(logger, "[COMMIT TAG] %s:%s confirmado exitosamente", filename, tagname);
+    } else {
+        log_error(logger, "[COMMIT TAG] Error al guardar metadata de %s:%s", filename, tagname);
+    }
+
+    liberar_tag_metadata(metadata);
+    return success;
+}
