@@ -3,6 +3,7 @@
 #include <commons/string.h>
 #include <commons/log.h>
 #include <commons/crypto.h>
+#include <commons/config.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,6 +11,7 @@
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <errno.h>
 
 // Variables globales del FS
 superblock_t* fs_superblock = NULL;
@@ -576,4 +578,373 @@ bool liberar_bloque_completo(int block_number) {
     eliminar_bloque_fisico(block_number);
 
     return true;
+}
+
+// ========== FUNCIONES PARA MANEJO DE FILES Y TAGS ==========
+
+char* obtener_path_file(const char* filename) {
+    extern storage_config_t* storage_config;
+    if (!storage_config || !filename) return NULL;
+
+    return string_from_format("%s/files/%s", storage_config->punto_montaje, filename);
+}
+
+char* obtener_path_tag(const char* filename, const char* tagname) {
+    if (!filename || !tagname) return NULL;
+
+    char* file_path = obtener_path_file(filename);
+    if (!file_path) return NULL;
+
+    char* tag_path = string_from_format("%s/%s", file_path, tagname);
+    free(file_path);
+
+    return tag_path;
+}
+
+char* obtener_path_metadata(const char* filename, const char* tagname) {
+    if (!filename || !tagname) return NULL;
+
+    char* tag_path = obtener_path_tag(filename, tagname);
+    if (!tag_path) return NULL;
+
+    char* metadata_path = string_from_format("%s/metadata.config", tag_path);
+    free(tag_path);
+
+    return metadata_path;
+}
+
+char* obtener_path_logical_blocks(const char* filename, const char* tagname) {
+    if (!filename || !tagname) return NULL;
+
+    char* tag_path = obtener_path_tag(filename, tagname);
+    if (!tag_path) return NULL;
+
+    char* logical_blocks_path = string_from_format("%s/logical_blocks", tag_path);
+    free(tag_path);
+
+    return logical_blocks_path;
+}
+
+char* obtener_path_logical_block(const char* filename, const char* tagname, int block_index) {
+    if (!filename || !tagname || block_index < 0) return NULL;
+
+    char* logical_blocks_path = obtener_path_logical_blocks(filename, tagname);
+    if (!logical_blocks_path) return NULL;
+
+    char* logical_block_path = string_from_format("%s/%06d.dat", logical_blocks_path, block_index);
+    free(logical_blocks_path);
+
+    return logical_block_path;
+}
+
+bool crear_file(const char* filename) {
+    if (!filename) return false;
+
+    char* file_path = obtener_path_file(filename);
+    if (!file_path) return false;
+
+    bool success = (mkdir(file_path, 0777) == 0 || errno == EEXIST);
+    free(file_path);
+
+    return success;
+}
+
+bool crear_tag(const char* filename, const char* tagname) {
+    if (!filename || !tagname) return false;
+
+    // Crear directorio del file si no existe
+    if (!crear_file(filename)) return false;
+
+    // Crear directorio del tag
+    char* tag_path = obtener_path_tag(filename, tagname);
+    if (!tag_path) return false;
+
+    bool success = (mkdir(tag_path, 0777) == 0 || errno == EEXIST);
+
+    if (success) {
+        // Crear directorio logical_blocks
+        char* logical_blocks_path = obtener_path_logical_blocks(filename, tagname);
+        if (logical_blocks_path) {
+            mkdir(logical_blocks_path, 0777);
+            free(logical_blocks_path);
+        }
+    }
+
+    free(tag_path);
+    return success;
+}
+
+bool eliminar_file(const char* filename) {
+    if (!filename) return false;
+
+    char* file_path = obtener_path_file(filename);
+    if (!file_path) return false;
+
+    // TODO: Implementar eliminación recursiva de directorio
+    // Por ahora solo intentamos eliminar el directorio vacío
+    bool success = (rmdir(file_path) == 0);
+    free(file_path);
+
+    return success;
+}
+
+bool eliminar_tag(const char* filename, const char* tagname) {
+    if (!filename || !tagname) return false;
+
+    char* tag_path = obtener_path_tag(filename, tagname);
+    if (!tag_path) return false;
+
+    // TODO: Implementar eliminación recursiva de directorio
+    // Por ahora solo intentamos eliminar el directorio vacío
+    bool success = (rmdir(tag_path) == 0);
+    free(tag_path);
+
+    return success;
+}
+
+bool existe_file(const char* filename) {
+    if (!filename) return false;
+
+    char* file_path = obtener_path_file(filename);
+    if (!file_path) return false;
+
+    struct stat st;
+    bool exists = (stat(file_path, &st) == 0 && S_ISDIR(st.st_mode));
+    free(file_path);
+
+    return exists;
+}
+
+bool existe_tag(const char* filename, const char* tagname) {
+    if (!filename || !tagname) return false;
+
+    char* tag_path = obtener_path_tag(filename, tagname);
+    if (!tag_path) return false;
+
+    struct stat st;
+    bool exists = (stat(tag_path, &st) == 0 && S_ISDIR(st.st_mode));
+    free(tag_path);
+
+    return exists;
+}
+
+// ========== FUNCIONES PARA MANEJO DE METADATA ==========
+
+tag_metadata_t* crear_tag_metadata(int tamaño, tag_estado_t estado) {
+    tag_metadata_t* metadata = malloc(sizeof(tag_metadata_t));
+    if (!metadata) return NULL;
+
+    metadata->tamaño = tamaño;
+    metadata->estado = estado;
+    metadata->blocks = list_create();
+
+    if (!metadata->blocks) {
+        free(metadata);
+        return NULL;
+    }
+
+    return metadata;
+}
+
+void liberar_tag_metadata(tag_metadata_t* metadata) {
+    if (metadata) {
+        if (metadata->blocks) {
+            list_destroy_and_destroy_elements(metadata->blocks, free);
+        }
+        free(metadata);
+    }
+}
+
+char* tag_estado_to_string(tag_estado_t estado) {
+    switch (estado) {
+        case WORK_IN_PROGRESS:
+            return strdup("WORK_IN_PROGRESS");
+        case COMMITED:
+            return strdup("COMMITED");
+        default:
+            return strdup("WORK_IN_PROGRESS");
+    }
+}
+
+tag_estado_t string_to_tag_estado(const char* estado_str) {
+    if (!estado_str) return WORK_IN_PROGRESS;
+
+    if (strcmp(estado_str, "COMMITED") == 0) {
+        return COMMITED;
+    }
+
+    return WORK_IN_PROGRESS;
+}
+
+bool cargar_tag_metadata(const char* filename, const char* tagname, tag_metadata_t** metadata) {
+    if (!filename || !tagname || !metadata) return false;
+
+    char* metadata_path = obtener_path_metadata(filename, tagname);
+    if (!metadata_path) return false;
+
+    t_config* config = config_create(metadata_path);
+    if (!config) {
+        free(metadata_path);
+        return false;
+    }
+
+    // Leer valores del archivo
+    if (!config_has_property(config, "TAMAÑO") ||
+        !config_has_property(config, "ESTADO") ||
+        !config_has_property(config, "BLOCKS")) {
+        config_destroy(config);
+        free(metadata_path);
+        return false;
+    }
+
+    int tamaño = config_get_int_value(config, "TAMAÑO");
+    char* estado_str = config_get_string_value(config, "ESTADO");
+    char** blocks_array = config_get_array_value(config, "BLOCKS");
+
+    tag_estado_t estado = string_to_tag_estado(estado_str);
+
+    // Crear metadata
+    *metadata = crear_tag_metadata(tamaño, estado);
+    if (!*metadata) {
+        config_destroy(config);
+        free(metadata_path);
+        return false;
+    }
+
+    // Cargar lista de bloques
+    if (blocks_array) {
+        for (int i = 0; blocks_array[i] != NULL; i++) {
+            int* block_num = malloc(sizeof(int));
+            *block_num = atoi(blocks_array[i]);
+            list_add((*metadata)->blocks, block_num);
+        }
+    }
+
+    config_destroy(config);
+    free(metadata_path);
+
+    return true;
+}
+
+bool guardar_tag_metadata(const char* filename, const char* tagname, tag_metadata_t* metadata) {
+    if (!filename || !tagname || !metadata) return false;
+
+    char* metadata_path = obtener_path_metadata(filename, tagname);
+    if (!metadata_path) return false;
+
+    FILE* file = fopen(metadata_path, "w");
+    if (!file) {
+        free(metadata_path);
+        return false;
+    }
+
+    // Escribir TAMAÑO
+    fprintf(file, "TAMAÑO=%d\n", metadata->tamaño);
+
+    // Escribir ESTADO
+    char* estado_str = tag_estado_to_string(metadata->estado);
+    fprintf(file, "ESTADO=%s\n", estado_str);
+    free(estado_str);
+
+    // Escribir BLOCKS
+    fprintf(file, "BLOCKS=[");
+    int blocks_count = list_size(metadata->blocks);
+    for (int i = 0; i < blocks_count; i++) {
+        int* block_num = list_get(metadata->blocks, i);
+        fprintf(file, "%d", *block_num);
+        if (i < blocks_count - 1) {
+            fprintf(file, ",");
+        }
+    }
+    fprintf(file, "]\n");
+
+    fclose(file);
+    free(metadata_path);
+
+    return true;
+}
+
+// ========== FUNCIONES PARA MANEJO DE BLOQUES LÓGICOS (HARD LINKS) ==========
+
+bool crear_hard_link_bloque(const char* filename, const char* tagname, int block_index, int physical_block) {
+    if (!filename || !tagname || block_index < 0 || physical_block < 0) return false;
+
+    // Obtener paths
+    char* physical_block_path = obtener_path_bloque_fisico(physical_block);
+    char* logical_block_path = obtener_path_logical_block(filename, tagname, block_index);
+
+    if (!physical_block_path || !logical_block_path) {
+        if (physical_block_path) free(physical_block_path);
+        if (logical_block_path) free(logical_block_path);
+        return false;
+    }
+
+    // Verificar que el bloque físico existe
+    if (!existe_bloque_fisico(physical_block)) {
+        free(physical_block_path);
+        free(logical_block_path);
+        return false;
+    }
+
+    // Crear hard link usando link()
+    bool success = (link(physical_block_path, logical_block_path) == 0);
+
+    free(physical_block_path);
+    free(logical_block_path);
+
+    return success;
+}
+
+bool eliminar_hard_link_bloque(const char* filename, const char* tagname, int block_index) {
+    if (!filename || !tagname || block_index < 0) return false;
+
+    char* logical_block_path = obtener_path_logical_block(filename, tagname, block_index);
+    if (!logical_block_path) return false;
+
+    bool success = (unlink(logical_block_path) == 0);
+    free(logical_block_path);
+
+    return success;
+}
+
+bool agregar_bloque_a_tag(const char* filename, const char* tagname, int physical_block) {
+    if (!filename || !tagname || physical_block < 0) return false;
+
+    // Cargar metadata actual
+    tag_metadata_t* metadata;
+    if (!cargar_tag_metadata(filename, tagname, &metadata)) {
+        // Si no existe metadata, crear una nueva
+        metadata = crear_tag_metadata(0, WORK_IN_PROGRESS);
+        if (!metadata) return false;
+    }
+
+    // Agregar bloque a la lista
+    int* block_num = malloc(sizeof(int));
+    *block_num = physical_block;
+    list_add(metadata->blocks, block_num);
+
+    // Obtener índice del nuevo bloque (posición en la lista)
+    int block_index = list_size(metadata->blocks) - 1;
+
+    // Crear hard link
+    bool link_success = crear_hard_link_bloque(filename, tagname, block_index, physical_block);
+
+    if (link_success) {
+        // Actualizar tamaño si es necesario
+        if (fs_superblock) {
+            metadata->tamaño = list_size(metadata->blocks) * fs_superblock->block_size;
+        }
+
+        // Guardar metadata actualizada
+        bool save_success = guardar_tag_metadata(filename, tagname, metadata);
+        liberar_tag_metadata(metadata);
+
+        return save_success;
+    } else {
+        // Si falló el hard link, remover el bloque de la lista
+        list_remove_and_destroy_element(metadata->blocks, block_index, free);
+        liberar_tag_metadata(metadata);
+
+        return false;
+    }
 }

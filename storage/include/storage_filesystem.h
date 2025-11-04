@@ -5,6 +5,20 @@
 #include <stdbool.h>
 #include <commons/collections/dictionary.h>
 #include <commons/bitarray.h>
+#include <commons/collections/list.h>
+
+// Enumeración para el estado de un File:Tag
+typedef enum {
+    WORK_IN_PROGRESS,
+    COMMITED
+} tag_estado_t;
+
+// Estructura para metadata de un File:Tag
+typedef struct {
+    int tamaño;                 // Tamaño total del File:Tag
+    tag_estado_t estado;        // Estado: WORK_IN_PROGRESS o COMMITED
+    t_list* blocks;             // Lista ordenada de números de bloques físicos
+} tag_metadata_t;
 
 // Estructura del superblock
 typedef struct {
@@ -78,5 +92,32 @@ bool leer_bloque_fisico(int block_number, void* buffer, size_t size);
 bool eliminar_bloque_fisico(int block_number);
 bool existe_bloque_fisico(int block_number);
 bool liberar_bloque_completo(int block_number);
+
+// Funciones para manejo de Files y Tags
+char* obtener_path_file(const char* filename);
+char* obtener_path_tag(const char* filename, const char* tagname);
+char* obtener_path_metadata(const char* filename, const char* tagname);
+char* obtener_path_logical_blocks(const char* filename, const char* tagname);
+char* obtener_path_logical_block(const char* filename, const char* tagname, int block_index);
+
+bool crear_file(const char* filename);
+bool crear_tag(const char* filename, const char* tagname);
+bool eliminar_file(const char* filename);
+bool eliminar_tag(const char* filename, const char* tagname);
+bool existe_file(const char* filename);
+bool existe_tag(const char* filename, const char* tagname);
+
+// Funciones para manejo de metadata
+tag_metadata_t* crear_tag_metadata(int tamaño, tag_estado_t estado);
+void liberar_tag_metadata(tag_metadata_t* metadata);
+bool cargar_tag_metadata(const char* filename, const char* tagname, tag_metadata_t** metadata);
+bool guardar_tag_metadata(const char* filename, const char* tagname, tag_metadata_t* metadata);
+char* tag_estado_to_string(tag_estado_t estado);
+tag_estado_t string_to_tag_estado(const char* estado_str);
+
+// Funciones para manejo de bloques lógicos (hard links)
+bool crear_hard_link_bloque(const char* filename, const char* tagname, int block_index, int physical_block);
+bool eliminar_hard_link_bloque(const char* filename, const char* tagname, int block_index);
+bool agregar_bloque_a_tag(const char* filename, const char* tagname, int physical_block);
 
 #endif // STORAGE_FILESYSTEM_H
