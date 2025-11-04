@@ -53,7 +53,7 @@ int main(int argc, char *argv[])
     // Inicializar memoria interna y intérprete
     inicializar_memoria();
 
-    /* // Iniciar conexiones con Storage y Master
+    // Iniciar conexiones con Storage y Master
     iniciarConexiones();
 
     log_info(logger, "=== FINALIZANDO WORKER %s ===", worker_id);
@@ -63,9 +63,10 @@ int main(int argc, char *argv[])
     fin_conexion();
 
     // Liberar recursos
-    liberar_configuracion_worker(worker_config); */
+    liberar_configuracion_worker(worker_config);
+    log_destroy(logger);
 
-    // Pruebas básicas de crear, escribir y leer file tags en memoria
+    /* // Pruebas básicas de crear, escribir y leer file tags en memoria
     log_info(logger, "=== PRUEBAS: crear, escribir y leer file tags ===");
 
     // --- PRUEBAS CON MÚLTIPLES FILETAGS ---
@@ -124,7 +125,7 @@ int main(int argc, char *argv[])
     finalizar_memoria();
     liberar_configuracion_worker(worker_config);
     log_info(logger, "=== FINALIZANDO WORKER %s ===", worker_id);
-    log_destroy(logger);
+    log_destroy(logger); */
 
     return 0;
 }

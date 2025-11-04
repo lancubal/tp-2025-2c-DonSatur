@@ -1,5 +1,7 @@
 #include "worker_struct.h"
 
+//TODO: FILE:TAGS con tamaño variable (truncate)
+
 char* espacio_usuario = NULL;
 t_list* filesTags_memoria = NULL;
 t_list* lista_marcos_fisicos_control = NULL;

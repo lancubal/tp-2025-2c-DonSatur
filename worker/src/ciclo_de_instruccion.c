@@ -184,27 +184,31 @@ bool ejecutar_wait(t_instruccion* instruccion) {
  * @return true si la escritura fue exitosa, false en caso contrario
  */
 bool ejecutar_write(t_instruccion* instruccion) {
-    log_debug(logger, "Ejecutando WRITE %s:%s %d %s",
+
+    log_debug(logger, "[EJECUTAR WRITE] Ejecutando WRITE %s:%s %d %s",
              instruccion->archivo, instruccion->tag,
              instruccion->direccion_base, instruccion->datos);
 
-    // Escribir en memoria local
-    bool resultado = escribir_en_memoria(instruccion->archivo,
-                                       instruccion->tag,
-                                       instruccion->direccion_base,
-                                       instruccion->datos,
-                                       strlen(instruccion->datos));
-
-    if (!resultado) {
-        log_error(logger, "Error al escribir en memoria local");
+    filesTag_memoria_t* fileTag = obtener_filetag_memoria(instruccion->archivo, instruccion->tag);
+    if (fileTag == NULL) {
+        log_error(logger, "[EJECUTAR WRITE] FileTag no encontrado en memoria: %s:%s",
+                  instruccion->archivo, instruccion->tag);
         return false;
     }
 
-    // Notificar al Storage del cambio
-    return notificar_escritura_storage(instruccion->archivo,
-                                     instruccion->tag,
-                                     instruccion->direccion_base,
-                                     instruccion->datos);
+    bool resultado = escribir(fileTag,
+                            instruccion->direccion_base,
+                            instruccion->datos,
+                            strlen(instruccion->datos));
+
+    if (!resultado) {
+        log_error(logger, "[EJECUTAR WRITE] Error al escribir");
+        return false;
+    }
+
+    log_debug(logger, "[EJECUTAR WRITE] Escritura completada de %s:%s", instruccion->archivo, instruccion->tag);
+    return true;
+
 }
 
 /**
@@ -213,23 +217,32 @@ bool ejecutar_write(t_instruccion* instruccion) {
  * @return true si la lectura fue exitosa, false en caso contrario
  */
 bool ejecutar_read(t_instruccion* instruccion) {
-    log_debug(logger, "Ejecutando READ %s:%s %d %d",
+
+    log_debug(logger, "[EJECUTAR READ] Ejecutando READ %s:%s %d %d",
              instruccion->archivo, instruccion->tag,
              instruccion->direccion_base, instruccion->tamaño);
 
-    char* datos = leer_de_memoria(instruccion->archivo,
-                                instruccion->tag,
-                                instruccion->direccion_base,
-                                instruccion->tamaño);
+    filesTag_memoria_t* fileTag = obtener_filetag_memoria(instruccion->archivo, instruccion->tag);
+    if (fileTag == NULL) {
+        log_error(logger, "[EJECUTAR READ] FileTag no encontrado en memoria: %s:%s",
+                  instruccion->archivo, instruccion->tag);
+        return false;
+    }
 
-    if (datos == NULL) {
-        log_error(logger, "Error al leer de memoria");
+    char* buffer = malloc(instruccion->tamaño + 1);
+    bool resultado = leer(fileTag,
+         instruccion->direccion_base,
+         buffer,
+         instruccion->tamaño);
+
+    if (!resultado) {
+        log_error(logger, "[EJECUTAR READ] Error al leer de memoria");
         return false;
     }
 
     // Enviar datos al Master
-    bool resultado = enviar_datos_read_master(datos, instruccion->tamaño);
-    free(datos);
+    bool resultado = enviar_datos_read_master(buffer, instruccion->tamaño);
+    free(buffer);
 
     return resultado;
 }
@@ -240,10 +253,20 @@ bool ejecutar_read(t_instruccion* instruccion) {
  * @return true si la creación fue exitosa, false en caso contrario
  */
 bool ejecutar_create(t_instruccion* instruccion) {
-    log_debug(logger, "Ejecutando CREATE %s:%s",
+    log_debug(logger, "[EJECUTAR CREATE] Ejecutando CREATE %s:%s",
              instruccion->archivo, instruccion->tag);
 
-    return solicitar_crear_archivo(instruccion->archivo, instruccion->tag);
+    // Solicito la creacion del archivo y si es exitosa lo agrego a memoria
+    if (!solicitar_crear_archivo(instruccion->archivo, instruccion->tag)) {
+        log_error(logger, "[EJECUTAR CREATE] Error al crear archivo en Storage");
+        return false;
+    }
+
+    log_debug(logger, "[EJECUTAR CREATE] Archivo creado exitosamente en Storage: %s:%s",
+              instruccion->archivo, instruccion->tag);
+    inicializar_filetag(instruccion->archivo, instruccion->tag, 0);
+
+    return true;
 }
 
 /**
