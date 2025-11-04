@@ -2,7 +2,7 @@
 #define CICLO_DE_INSTRUCCION_H
 
 #include "worker_config.h"
-#include "worker_memoria.h"
+#include "worker_struct.h"
 #include <utils/module_tads.h>
 #include <utils/logger.h>
 

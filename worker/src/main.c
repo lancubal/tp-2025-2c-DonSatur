@@ -1,7 +1,7 @@
 #include <worker_config.h>
 #include "worker_conexion.h"
 #include "ciclo_de_instruccion.h"
-#include "worker_memoria.h"
+#include "worker_struct.h"
 #include <utils/config.h>
 #include <utils/logger.h>
 #include <pthread.h>
@@ -68,6 +68,68 @@ int main(int argc, char *argv[])
 
     // Liberar recursos
     liberar_configuracion_worker(worker_config);
+    log_destroy(logger);
+
+    /* // Pruebas básicas de crear, escribir y leer file tags en memoria
+    log_info(logger, "=== PRUEBAS: crear, escribir y leer file tags ===");
+
+    // --- PRUEBAS CON MÚLTIPLES FILETAGS ---
+    char *file_path1 = "testfile";
+    char *file_tag1 = "testtag";
+    filesTag_memoria_t* ft1 = inicializar_filetag(file_path1, file_tag1, 100);
+
+    char *file_path2 = "datafile";
+    char *file_tag2 = "datatag";
+    filesTag_memoria_t* ft2 = inicializar_filetag(file_path2, file_tag2, 200);
+
+    char *file_path3 = "logfile";
+    char *file_tag3 = "logtag";
+    filesTag_memoria_t* ft3 = inicializar_filetag(file_path3, file_tag3, 128);
+
+    filesTag_memoria_t* filetags[] = {ft1, ft2, ft3};
+    char* payloads[] = {
+        "LINEA_1\nLINEA_2\nLINEA_3\nLINEA_4\n",
+        "DATA_A\nDATA_B\nDATA_C\n",
+        "LOG_A\nLOG_B\n"
+    };
+    int num_filetags = 3;
+
+    for (int i = 0; i < num_filetags; i++) {
+        if (filetags[i] == NULL) {
+            log_error(logger, "FALLO: inicializar_filetag #%d", i+1);
+            continue;
+        } else {
+            log_info(logger, "OK: inicializar_filetag #%d (%s, %s)", i+1, filetags[i]->file, filetags[i]->tag);
+        }
+        mostrar_estado_bitmap();
+        mostrar_filetags_en_memoria();
+        mostrar_tabla_paginas_filetag(filetags[i]);
+
+        // Escritura inicial
+        size_t len = strlen(payloads[i]);
+        escribir(filetags[i], 0, payloads[i], len);
+        log_info(logger, "OK: escribir_file_tag #%d (%s, offset=0, %zu bytes)", i+1, filetags[i]->file, len);
+
+        mostrar_estado_bitmap();
+        mostrar_filetags_en_memoria();
+        mostrar_tabla_paginas_filetag(filetags[i]);
+
+        // Lectura
+        char buf[64] = {0};
+        leer(filetags[i], 0, buf, sizeof(buf) - 1);
+        log_info(logger, "OK: lectura #%d (%zu bytes):\n%s", i+1, len, buf);
+        mostrar_estado_bitmap();
+        mostrar_filetags_en_memoria();
+        mostrar_tabla_paginas_filetag(filetags[i]);
+    }
+
+    log_info(logger, "=== FIN PRUEBAS FILE TAGS ===");
+
+    // Finalización de componentes y liberación de recursos
+    finalizar_memoria();
+    liberar_configuracion_worker(worker_config);
+    log_info(logger, "=== FINALIZANDO WORKER %s ===", worker_id);
+    log_destroy(logger); */
 
     return 0;
 }
