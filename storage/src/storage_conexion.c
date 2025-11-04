@@ -188,6 +188,91 @@ bool manejar_storage_write(const char* archivo, const char* tag, int direccion_b
     return success;
 }
 
+char* manejar_storage_read(const char* archivo, const char* tag, int direccion_base, int tamaño) {
+    if (!archivo || !tag) {
+        log_error(logger, "[MANEJAR STORAGE READ] Parámetros inválidos");
+        return NULL;
+    }
+
+    log_debug(logger, "[MANEJAR STORAGE READ] Leyendo %s:%s base:%d tamaño:%d", archivo, tag, direccion_base, tamaño);
+
+    // Verificar que el archivo:tag existe
+    if (!existe_tag(archivo, tag)) {
+        log_error(logger, "[MANEJAR STORAGE READ] El archivo:tag %s:%s no existe", archivo, tag);
+        return NULL;
+    }
+
+    // Obtener información del superblock
+    extern superblock_t* fs_superblock;
+    if (!fs_superblock) {
+        log_error(logger, "[MANEJAR STORAGE READ] Superblock no inicializado");
+        return NULL;
+    }
+
+    int block_size = fs_superblock->block_size;
+    int bloque_inicial = direccion_base / block_size;
+    int offset_inicial = direccion_base % block_size;
+    int bloques_necesarios = (offset_inicial + tamaño + block_size - 1) / block_size;
+
+    log_debug(logger, "[MANEJAR STORAGE READ] Lectura desde bloque %d, offset %d, %d bloques necesarios",
+             bloque_inicial, offset_inicial, bloques_necesarios);
+
+    // Crear buffer para almacenar todos los datos leídos
+    char* buffer_resultado = malloc(tamaño + 1);  // +1 para null terminator
+    if (!buffer_resultado) {
+        log_error(logger, "[MANEJAR STORAGE READ] Error al asignar memoria para resultado");
+        return NULL;
+    }
+
+    // Buffer temporal para leer bloques individuales
+    char* buffer_bloque = malloc(block_size);
+    if (!buffer_bloque) {
+        log_error(logger, "[MANEJAR STORAGE READ] Error al asignar memoria para buffer de bloque");
+        free(buffer_resultado);
+        return NULL;
+    }
+
+    int bytes_leidos = 0;
+    bool lectura_exitosa = true;
+
+    // Leer los bloques necesarios
+    for (int i = 0; i < bloques_necesarios && lectura_exitosa; i++) {
+        int bloque_actual = bloque_inicial + i;
+
+        // Leer el bloque completo
+        if (leer_bloque_logico(archivo, tag, bloque_actual, buffer_bloque, block_size)) {
+            // Determinar cuántos bytes copiar de este bloque
+            int offset_en_bloque = (i == 0) ? offset_inicial : 0;
+            int bytes_a_copiar = block_size - offset_en_bloque;
+
+            // No superar el tamaño solicitado
+            if (bytes_leidos + bytes_a_copiar > tamaño) {
+                bytes_a_copiar = tamaño - bytes_leidos;
+            }
+
+            // Copiar los datos al buffer resultado
+            memcpy(buffer_resultado + bytes_leidos, buffer_bloque + offset_en_bloque, bytes_a_copiar);
+            bytes_leidos += bytes_a_copiar;
+
+            log_debug(logger, "[MANEJAR STORAGE READ] Bloque %d leído: %d bytes copiados", bloque_actual, bytes_a_copiar);
+        } else {
+            log_error(logger, "[MANEJAR STORAGE READ] Error al leer bloque %d", bloque_actual);
+            lectura_exitosa = false;
+        }
+    }
+
+    free(buffer_bloque);
+
+    if (lectura_exitosa) {
+        buffer_resultado[bytes_leidos] = '\0';  // Null terminator
+        log_debug(logger, "[MANEJAR STORAGE READ] Lectura exitosa: %d bytes leídos", bytes_leidos);
+        return buffer_resultado;
+    } else {
+        free(buffer_resultado);
+        return NULL;
+    }
+}
+
 bool manejar_storage_commit(const char* archivo, const char* tag) {
     if (!archivo || !tag) {
         log_error(logger, "[MANEJAR STORAGE COMMIT] Parámetros inválidos");
@@ -333,14 +418,32 @@ void procesar_conexion(void *void_args)
         case STORAGE_READ:
         {
             log_debug(logger, "Recibido STORAGE_READ");
-            sleep(5); // Simular 5 segundos de procesamiento
 
-            // Respuesta mock con datos
-            char* mock_data = "DATOS_MOCK_DEL_ARCHIVO";
-            size_t data_len = strlen(mock_data);
-            t_packet* response = create_packet(OK, data_len, mock_data, NULL);
-            send_packet(cliente_socket, response);
-            destroy_packet(response);
+            // Deserializar la estructura t_storage_read
+            t_storage_read read_request;
+            deserialize_storage_read(packet->payload, packet->payload_size, &read_request);
+
+            // Ejecutar la operación de lectura con archivo y tag separados
+            char* datos_leidos = manejar_storage_read(read_request.archivo, read_request.tag, read_request.direccion_base, read_request.tamaño);
+
+            // Enviar respuesta
+            if (datos_leidos) {
+                size_t data_len = strlen(datos_leidos);
+                t_packet* response = create_packet(OK, data_len, datos_leidos, NULL);
+                send_packet(cliente_socket, response);
+                destroy_packet(response);
+                free(datos_leidos);
+            } else {
+                // Error en la lectura
+                t_packet* response = create_packet(ERROR_OP, 0, NULL, NULL);
+                send_packet(cliente_socket, response);
+                destroy_packet(response);
+            }
+
+            // Liberar memoria
+            if (read_request.archivo) free(read_request.archivo);
+            if (read_request.tag) free(read_request.tag);
+
             break;
         }
         case STORAGE_TAG:

@@ -282,8 +282,9 @@ void deserialize_storage_truncate(char* buffer, size_t size, t_storage_truncate*
 
 void serialize_storage_read(t_storage_read* read_op, char** buffer, size_t* size) {
     size_t archivo_len = strlen(read_op->archivo) + 1;
+    size_t tag_len = strlen(read_op->tag) + 1;
 
-    *size = sizeof(size_t) + archivo_len + sizeof(int) + sizeof(int);
+    *size = sizeof(size_t) + archivo_len + sizeof(size_t) + tag_len + sizeof(int) + sizeof(int);
     *buffer = malloc(*size);
     size_t offset = 0;
 
@@ -292,6 +293,12 @@ void serialize_storage_read(t_storage_read* read_op, char** buffer, size_t* size
     offset += sizeof(size_t);
     memcpy(*buffer + offset, read_op->archivo, archivo_len);
     offset += archivo_len;
+
+    // Serializar tag
+    memcpy(*buffer + offset, &tag_len, sizeof(size_t));
+    offset += sizeof(size_t);
+    memcpy(*buffer + offset, read_op->tag, tag_len);
+    offset += tag_len;
 
     // Serializar direccion_base
     memcpy(*buffer + offset, &read_op->direccion_base, sizeof(int));
@@ -304,6 +311,7 @@ void serialize_storage_read(t_storage_read* read_op, char** buffer, size_t* size
 void deserialize_storage_read(char* buffer, size_t size, t_storage_read* read_op) {
     size_t offset = 0;
     size_t archivo_len;
+    size_t tag_len;
 
     // Deserializar archivo
     memcpy(&archivo_len, buffer + offset, sizeof(size_t));
@@ -311,6 +319,13 @@ void deserialize_storage_read(char* buffer, size_t size, t_storage_read* read_op
     read_op->archivo = malloc(archivo_len);
     memcpy(read_op->archivo, buffer + offset, archivo_len);
     offset += archivo_len;
+
+    // Deserializar tag
+    memcpy(&tag_len, buffer + offset, sizeof(size_t));
+    offset += sizeof(size_t);
+    read_op->tag = malloc(tag_len);
+    memcpy(read_op->tag, buffer + offset, tag_len);
+    offset += tag_len;
 
     // Deserializar direccion_base
     memcpy(&read_op->direccion_base, buffer + offset, sizeof(int));

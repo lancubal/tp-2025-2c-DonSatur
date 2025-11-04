@@ -1492,3 +1492,90 @@ bool escribir_bloque_logico(const char* filename, const char* tagname, int block
     liberar_tag_metadata(metadata);
     return true;
 }
+
+/**
+ * @brief Lee el contenido de un bloque lógico específico de un File:Tag
+ * @param filename Nombre del archivo
+ * @param tagname Nombre del tag
+ * @param block_index Índice del bloque lógico a leer
+ * @param buffer Buffer donde almacenar los datos leídos
+ * @param buffer_size Tamaño del buffer
+ * @return true si la lectura fue exitosa, false en caso contrario
+ */
+bool leer_bloque_logico(const char* filename, const char* tagname, int block_index, void* buffer, size_t buffer_size) {
+    if (!filename || !tagname || !buffer || block_index < 0) {
+        log_error(logger, "[LEER BLOQUE] Parámetros inválidos");
+        return false;
+    }
+
+    log_debug(logger, "[LEER BLOQUE] Leyendo %s:%s bloque %d", filename, tagname, block_index);
+
+    // Verificar que el tag existe
+    if (!existe_tag(filename, tagname)) {
+        log_error(logger, "[LEER BLOQUE] El tag %s:%s no existe", filename, tagname);
+        return false;
+    }
+
+    // Cargar metadata del tag
+    tag_metadata_t* metadata = NULL;
+    if (!cargar_tag_metadata(filename, tagname, &metadata)) {
+        log_error(logger, "[LEER BLOQUE] Error al cargar metadata de %s:%s", filename, tagname);
+        return false;
+    }
+
+    // Verificar que el bloque lógico esté asignado
+    if (block_index >= list_size(metadata->blocks)) {
+        log_error(logger, "[LEER BLOQUE] Bloque lógico %d no asignado en %s:%s (total: %d bloques)",
+                 block_index, filename, tagname, list_size(metadata->blocks));
+        liberar_tag_metadata(metadata);
+        return false;
+    }
+
+    // Obtener el bloque físico asignado al bloque lógico
+    int* physical_block_ptr = list_get(metadata->blocks, block_index);
+    if (!physical_block_ptr) {
+        log_error(logger, "[LEER BLOQUE] Error al obtener bloque físico para bloque lógico %d", block_index);
+        liberar_tag_metadata(metadata);
+        return false;
+    }
+    int physical_block = *physical_block_ptr;
+
+    log_debug(logger, "[LEER BLOQUE] Bloque lógico %d apunta a bloque físico %d", block_index, physical_block);
+
+    // Verificar que el bloque físico existe
+    if (!existe_bloque_fisico(physical_block)) {
+        log_error(logger, "[LEER BLOQUE] Bloque físico %d no existe", physical_block);
+        liberar_tag_metadata(metadata);
+        return false;
+    }
+
+    // Obtener el tamaño del bloque del superblock
+    extern superblock_t* fs_superblock;
+    if (!fs_superblock) {
+        log_error(logger, "[LEER BLOQUE] Superblock no inicializado");
+        liberar_tag_metadata(metadata);
+        return false;
+    }
+    int block_size = fs_superblock->block_size;
+
+    // Verificar que el buffer es suficientemente grande
+    if (buffer_size < block_size) {
+        log_error(logger, "[LEER BLOQUE] Buffer insuficiente (necesario: %d, disponible: %zu)",
+                 block_size, buffer_size);
+        liberar_tag_metadata(metadata);
+        return false;
+    }
+
+    // Leer el contenido del bloque físico
+    if (!leer_bloque_fisico(physical_block, buffer, block_size)) {
+        log_error(logger, "[LEER BLOQUE] Error al leer bloque físico %d", physical_block);
+        liberar_tag_metadata(metadata);
+        return false;
+    }
+
+    log_debug(logger, "[LEER BLOQUE] Lectura exitosa de %s:%s bloque %d desde bloque físico %d (%d bytes)",
+             filename, tagname, block_index, physical_block, block_size);
+
+    liberar_tag_metadata(metadata);
+    return true;
+}

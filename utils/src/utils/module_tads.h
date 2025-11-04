@@ -19,7 +19,7 @@ typedef struct {
 typedef struct {
     int query_id;
     char* path_archivo;
-    int program_counter;  
+    int program_counter;
 } t_worker_query_execution;
 
 // Estructuras para operaciones de Storage
@@ -36,6 +36,7 @@ typedef struct {
 
 typedef struct {
     char* archivo;
+    char* tag;
     int direccion_base;
     int tamaño;
 } t_storage_read;
