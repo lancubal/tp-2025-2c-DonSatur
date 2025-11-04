@@ -750,6 +750,121 @@ bool existe_tag(const char* filename, const char* tagname) {
     return exists;
 }
 
+bool copiar_tag(const char* archivo_origen, const char* tag_origen, const char* archivo_destino, const char* tag_destino) {
+    if (!archivo_origen || !tag_origen || !archivo_destino || !tag_destino) {
+        log_error(logger, "[COPIAR TAG] Parámetros inválidos");
+        return false;
+    }
+
+    // Verificar que la tag origen exista
+    if (!existe_tag(archivo_origen, tag_origen)) {
+        log_error(logger, "[COPIAR TAG] Tag origen %s:%s no existe", archivo_origen, tag_origen);
+        return false;
+    }
+
+    // Cargar metadata de origen
+    tag_metadata_t* meta_origen = NULL;
+    if (!cargar_tag_metadata(archivo_origen, tag_origen, &meta_origen)) {
+        log_error(logger, "[COPIAR TAG] No se pudo cargar metadata de origen %s:%s", archivo_origen, tag_origen);
+        return false;
+    }
+
+    // Crear tag destino (directorios)
+    if (!crear_tag(archivo_destino, tag_destino)) {
+        log_error(logger, "[COPIAR TAG] No se pudo crear directorio destino %s:%s", archivo_destino, tag_destino);
+        liberar_tag_metadata(meta_origen);
+        return false;
+    }
+
+    // Preparar metadata destino en WORK_IN_PROGRESS
+    tag_metadata_t* meta_dest = crear_tag_metadata(0, WORK_IN_PROGRESS);
+    if (!meta_dest) {
+        log_error(logger, "[COPIAR TAG] Falló crear metadata destino en memoria");
+        liberar_tag_metadata(meta_origen);
+        return false;
+    }
+
+    // Copiar bloques lógicos creando hard links hacia los mismos bloques físicos
+    int bloques_origen = list_size(meta_origen->blocks);
+    for (int i = 0; i < bloques_origen; i++) {
+        int* physical_ptr = list_get(meta_origen->blocks, i);
+        if (!physical_ptr) {
+            log_warning(logger, "[COPIAR TAG] Bloque origen %d es NULL, se omite", i);
+            continue;
+        }
+
+        int physical_block = *physical_ptr;
+
+        // Agregar el número de bloque a metadata destino
+        int* new_block_num = malloc(sizeof(int));
+        *new_block_num = physical_block;
+        list_add(meta_dest->blocks, new_block_num);
+
+        // Crear hard link en destino (logical block index es la posición actual)
+        if (!crear_hard_link_bloque(archivo_destino, tag_destino, i, physical_block)) {
+            log_error(logger, "[COPIAR TAG] Error al crear hard link para bloque lógico %d -> físico %d", i, physical_block);
+
+            // Rollback: eliminar los hard links creados hasta ahora
+            for (int j = 0; j <= i; j++) {
+                // intentar eliminar si existe
+                char* lb_path = obtener_path_logical_block(archivo_destino, tag_destino, j);
+                if (lb_path) {
+                    unlink(lb_path);
+                    free(lb_path);
+                }
+            }
+
+            liberar_tag_metadata(meta_dest);
+            // Intentar eliminar el directorio de la tag destino (puede fallar si no está vacío)
+            char* tag_path = obtener_path_tag(archivo_destino, tag_destino);
+            if (tag_path) {
+                // No hacemos eliminación recursiva robusta aquí
+                rmdir(tag_path);
+                free(tag_path);
+            }
+
+            liberar_tag_metadata(meta_origen);
+            return false;
+        }
+    }
+
+    // Ajustar tamaño destino igual al tamaño de origen
+    meta_dest->tamaño = meta_origen->tamaño;
+
+    // Guardar metadata destino en disco
+    if (!guardar_tag_metadata(archivo_destino, tag_destino, meta_dest)) {
+        log_error(logger, "[COPIAR TAG] Error al guardar metadata destino %s:%s", archivo_destino, tag_destino);
+
+        // Rollback: eliminar hard links creados
+        int bloques_dest = list_size(meta_dest->blocks);
+        for (int j = 0; j < bloques_dest; j++) {
+            char* lb_path = obtener_path_logical_block(archivo_destino, tag_destino, j);
+            if (lb_path) {
+                unlink(lb_path);
+                free(lb_path);
+            }
+        }
+
+        liberar_tag_metadata(meta_dest);
+        char* tag_path = obtener_path_tag(archivo_destino, tag_destino);
+        if (tag_path) {
+            rmdir(tag_path);
+            free(tag_path);
+        }
+
+        liberar_tag_metadata(meta_origen);
+        return false;
+    }
+
+    log_debug(logger, "[COPIAR TAG] Copiado %s:%s -> %s:%s con %d bloques", archivo_origen, tag_origen, archivo_destino, tag_destino, list_size(meta_dest->blocks));
+
+    // Liberar metadatas
+    liberar_tag_metadata(meta_origen);
+    liberar_tag_metadata(meta_dest);
+
+    return true;
+}
+
 // ========== FUNCIONES PARA MANEJO DE METADATA ==========
 
 tag_metadata_t* crear_tag_metadata(int tamaño, tag_estado_t estado) {

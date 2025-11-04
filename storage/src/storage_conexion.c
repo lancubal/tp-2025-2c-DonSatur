@@ -79,6 +79,32 @@ bool manejar_storage_truncate(const char* archivo, const char* tag, int tamaño)
     return true;
 }
 
+// Manejar operación STORAGE_TAG: copiar tag origen -> tag destino
+bool manejar_storage_tag(const char* archivo_origen, const char* tag_origen, const char* archivo_destino, const char* tag_destino) {
+    if (!archivo_origen || !tag_origen || !archivo_destino || !tag_destino) {
+        log_error(logger, "[MANEJAR STORAGE TAG] Parámetros inválidos");
+        return false;
+    }
+
+    log_debug(logger, "[MANEJAR STORAGE TAG] Copiando %s:%s -> %s:%s", archivo_origen, tag_origen, archivo_destino, tag_destino);
+
+    // Verificar existencia origen
+    if (!existe_tag(archivo_origen, tag_origen)) {
+        log_error(logger, "[MANEJAR STORAGE TAG] Tag origen %s:%s no existe", archivo_origen, tag_origen);
+        return false;
+    }
+
+    bool success = copiar_tag(archivo_origen, tag_origen, archivo_destino, tag_destino);
+
+    if (success) {
+        log_debug(logger, "[MANEJAR STORAGE TAG] Copiado exitosamente %s:%s -> %s:%s", archivo_origen, tag_origen, archivo_destino, tag_destino);
+    } else {
+        log_error(logger, "[MANEJAR STORAGE TAG] Error al copiar %s:%s -> %s:%s", archivo_origen, tag_origen, archivo_destino, tag_destino);
+    }
+
+    return success;
+}
+
 void iniciarConexiones()
 {
     storageSocket = iniciarServerProceso(storage_config->puerto_escucha, "Storage");
@@ -199,12 +225,29 @@ void procesar_conexion(void *void_args)
         case STORAGE_TAG:
         {
             log_debug(logger, "Recibido STORAGE_TAG");
-            sleep(5); // Simular 5 segundos de procesamiento
 
-            // Respuesta mock exitosa
-            t_packet* response = create_packet(OK, 0, NULL, NULL);
+            // Deserializar los datos recibidos
+            t_storage_tag tag_request;
+            deserialize_storage_tag((char*)packet->payload, packet->payload_size, &tag_request);
+
+            // Aplicar retardo de operación configurado
+            usleep(storage_config->retardo_operacion * 1000);
+
+            // Ejecutar la operación
+            bool success = manejar_storage_tag(tag_request.archivo_origen, tag_request.tag_origen, tag_request.archivo_destino, tag_request.tag_destino);
+
+            // Preparar respuesta
+            OP_CODES response_code = success ? OK : ERROR_OP;
+            t_packet* response = create_packet(response_code, 0, NULL, NULL);
             send_packet(cliente_socket, response);
             destroy_packet(response);
+
+            // Liberar memoria de la deserialización
+            if (tag_request.archivo_origen) free(tag_request.archivo_origen);
+            if (tag_request.tag_origen) free(tag_request.tag_origen);
+            if (tag_request.archivo_destino) free(tag_request.archivo_destino);
+            if (tag_request.tag_destino) free(tag_request.tag_destino);
+
             break;
         }
         case STORAGE_COMMIT:

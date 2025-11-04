@@ -107,6 +107,8 @@ bool eliminar_tag(const char* filename, const char* tagname);
 bool existe_file(const char* filename);
 bool existe_tag(const char* filename, const char* tagname);
 
+bool copiar_tag(const char* archivo_origen, const char* tag_origen, const char* archivo_destino, const char* tag_destino);
+
 // Funciones para manejo de metadata
 tag_metadata_t* crear_tag_metadata(int tamaño, tag_estado_t estado);
 void liberar_tag_metadata(tag_metadata_t* metadata);
