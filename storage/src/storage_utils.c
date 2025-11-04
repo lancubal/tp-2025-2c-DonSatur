@@ -16,30 +16,49 @@ void inicializar_estructuras_fs() {
         exit(EXIT_FAILURE);
     }
 
-    // Crear directorio raíz si no existe
+    log_info(logger, "Iniciando formateo del FS (FRESH_START=TRUE)");
+
+    // PASO 1: Eliminar archivos preexistentes del FS (excepto superblock.config)
+    log_info(logger, "Eliminando archivos preexistentes del FS");
+
+    // Eliminar bitmap.bin si existe
+    if (access(bitmap_path, F_OK) == 0) {
+        remove(bitmap_path);
+        log_debug(logger, "Eliminado bitmap.bin preexistente");
+    }
+
+    // Eliminar blocks_hash_index.config si existe
+    if (access(hashindex_path, F_OK) == 0) {
+        remove(hashindex_path);
+        log_debug(logger, "Eliminado blocks_hash_index.config preexistente");
+    }
+
+    // TODO: Eliminar recursivamente directorios physical_blocks y files si existen
+    // Por ahora solo intentamos eliminar si están vacíos
+    rmdir(physical_blocks_dir);
+    rmdir(files_dir);
+
+    // PASO 2: Crear directorio raíz si no existe
     #ifdef _WIN32
         _mkdir(root);
     #else
         mkdir(root, 0777);
     #endif
 
-    // Crear estructuras en memoria
-    int fs_size = 1024; // TODO: Obtener de configuración
-    int block_size = 64; // TODO: Obtener de configuración
-
-    // Crear superblock en memoria
-    fs_superblock = crear_superblock(fs_size, block_size);
-    if (!fs_superblock) {
-        log_error(logger, "Error al crear superblock en memoria");
+    // PASO 3: Crear estructuras en memoria a partir del superblock.config
+    // Verificar que existe superblock.config
+    if (access(superblock_path, F_OK) != 0) {
+        log_error(logger, "Archivo superblock.config no encontrado. Es requerido para FRESH_START.");
         exit(EXIT_FAILURE);
     }
 
-    // Guardar superblock en archivo
-    if (!guardar_superblock_en_archivo(superblock_path)) {
-        log_error(logger, "Error al guardar superblock.config");
+    // Cargar superblock desde archivo
+    if (!cargar_superblock_desde_archivo(superblock_path)) {
+        log_error(logger, "Error al cargar superblock.config");
         exit(EXIT_FAILURE);
     }
-    log_info(logger, "Archivo superblock.config creado correctamente");
+    log_info(logger, "Superblock cargado: FS_SIZE=%d, BLOCK_SIZE=%d, TOTAL_BLOCKS=%d",
+             fs_superblock->fs_size, fs_superblock->block_size, fs_superblock->total_blocks);
 
     // Crear bitmap en memoria
     fs_bitmap = crear_bitmap(fs_superblock->total_blocks);
@@ -101,6 +120,64 @@ void inicializar_estructuras_fs() {
         log_info(logger, "Directorio files creado correctamente");
     }
 #endif
+
+    // PASO 4: Crear archivo inicial "initial_file" con tag "BASE"
+    log_info(logger, "Creando archivo inicial: initial_file:BASE");
+
+    // Crear directorio del file y tag
+    if (!crear_file("initial_file")) {
+        log_error(logger, "Error al crear directorio para initial_file");
+        exit(EXIT_FAILURE);
+    }
+
+    if (!crear_tag("initial_file", "BASE")) {
+        log_error(logger, "Error al crear tag BASE para initial_file");
+        exit(EXIT_FAILURE);
+    }
+
+    // Crear contenido del bloque 0 (rellenado con '0')
+    char* block_content = malloc(fs_superblock->block_size);
+    if (!block_content) {
+        log_error(logger, "Error al asignar memoria para contenido del bloque inicial");
+        exit(EXIT_FAILURE);
+    }
+
+    memset(block_content, '0', fs_superblock->block_size);
+
+    // Escribir el bloque físico 0
+    if (!escribir_bloque_fisico(0, block_content, fs_superblock->block_size)) {
+        log_error(logger, "Error al escribir bloque físico 0");
+        free(block_content);
+        exit(EXIT_FAILURE);
+    }
+
+    // Marcar bloque 0 como ocupado
+    marcar_bloque_ocupado(0);
+
+    // Calcular y agregar hash del bloque 0
+    char* hash_bloque_0 = calcular_hash_md5(block_content, fs_superblock->block_size);
+    if (hash_bloque_0) {
+        agregar_hash_entry(hash_bloque_0, 0);
+        free(hash_bloque_0);
+    }
+
+    // Agregar bloque al tag
+    if (!agregar_bloque_a_tag("initial_file", "BASE", 0)) {
+        log_error(logger, "Error al agregar bloque 0 al tag BASE");
+        free(block_content);
+        exit(EXIT_FAILURE);
+    }
+
+    // Actualizar metadata del tag como COMMITED
+    tag_metadata_t* metadata;
+    if (cargar_tag_metadata("initial_file", "BASE", &metadata)) {
+        metadata->estado = COMMITED;
+        guardar_tag_metadata("initial_file", "BASE", metadata);
+        liberar_tag_metadata(metadata);
+    }
+
+    free(block_content);
+    log_info(logger, "Archivo inicial initial_file:BASE creado correctamente");
 
     // Liberar memoria
     free(superblock_path);
