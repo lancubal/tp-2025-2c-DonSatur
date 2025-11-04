@@ -1,18 +1,6 @@
 #include "storage_utils.h"
-#include "storage_filesystem.h"
-#include <commons/string.h>
-#include <commons/log.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <unistd.h>
-#include <errno.h>
 
 void inicializar_estructuras_fs() {
-    // Logger de ejemplo (puedes moverlo a global si lo usas en más funciones)
-    t_log* logger = log_create("fs.log", "FS", true, LOG_LEVEL_INFO);
-
     // Obtiene el path raíz desde la configuración
     const char* root = storage_config->punto_montaje;
 
@@ -38,14 +26,14 @@ void inicializar_estructuras_fs() {
     // Crear estructuras en memoria
     int fs_size = 1024; // TODO: Obtener de configuración
     int block_size = 64; // TODO: Obtener de configuración
-    
+
     // Crear superblock en memoria
     fs_superblock = crear_superblock(fs_size, block_size);
     if (!fs_superblock) {
         log_error(logger, "Error al crear superblock en memoria");
         exit(EXIT_FAILURE);
     }
-    
+
     // Guardar superblock en archivo
     if (!guardar_superblock_en_archivo(superblock_path)) {
         log_error(logger, "Error al guardar superblock.config");
@@ -59,14 +47,14 @@ void inicializar_estructuras_fs() {
         log_error(logger, "Error al crear bitmap en memoria");
         exit(EXIT_FAILURE);
     }
-    
+
     // Guardar bitmap en archivo
     if (!guardar_bitmap_en_archivo(bitmap_path)) {
         log_error(logger, "Error al guardar bitmap.bin");
         exit(EXIT_FAILURE);
     }
-    log_info(logger, "Archivo bitmap.bin creado con %d bloques (%d bytes)", 
-             fs_bitmap->total_bits, fs_bitmap->size_bytes);
+    log_info(logger, "Archivo bitmap.bin creado con %d bloques (%zu bytes)",
+             fs_bitmap->total_blocks, fs_bitmap->file_size);
 
     // Crear índice de hash en memoria
     fs_hash_index = crear_hash_index();
@@ -74,7 +62,7 @@ void inicializar_estructuras_fs() {
         log_error(logger, "Error al crear índice de hash en memoria");
         exit(EXIT_FAILURE);
     }
-    
+
     // Guardar índice de hash en archivo (vacío inicialmente)
     if (!guardar_hash_index_en_archivo(hashindex_path)) {
         log_error(logger, "Error al guardar blocks_hash_index.config");
@@ -104,7 +92,7 @@ void inicializar_estructuras_fs() {
     } else {
         log_info(logger, "Directorio physical_blocks creado correctamente");
     }
-    
+
     status = mkdir(files_dir, 0777);
     if (status != 0 && errno != EEXIST) {
         log_error(logger, "No se pudo crear el directorio %s", files_dir);
@@ -122,7 +110,6 @@ void inicializar_estructuras_fs() {
     free(files_dir);
 
     log_info(logger, "Estructuras FS inicializadas correctamente");
-    log_destroy(logger);
 }
 
 void cargar_estructuras_fs() {
@@ -188,8 +175,8 @@ void cargar_estructuras_fs() {
         log_error(logger, "Error al cargar bitmap desde archivo");
         exit(EXIT_FAILURE);
     }
-    log_info(logger, "Bitmap cargado: %d bloques (%d bytes)", 
-             fs_bitmap->total_bits, fs_bitmap->size_bytes);
+    log_info(logger, "Bitmap cargado: %d bloques (%zu bytes)",
+             fs_bitmap->total_blocks, fs_bitmap->file_size);
 
     // Cargar índice de hash en memoria
     if (!cargar_hash_index_desde_archivo(hashindex_path)) {
@@ -213,12 +200,12 @@ void liberar_estructuras_fs() {
         liberar_superblock(fs_superblock);
         fs_superblock = NULL;
     }
-    
+
     if (fs_bitmap) {
         liberar_bitmap(fs_bitmap);
         fs_bitmap = NULL;
     }
-    
+
     if (fs_hash_index) {
         liberar_hash_index(fs_hash_index);
         fs_hash_index = NULL;

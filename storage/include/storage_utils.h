@@ -2,6 +2,17 @@
 #define STORAGE_UTILS_H
 
 #include "storage_filesystem.h"
+#include "storage_filesystem.h"
+#include "storage_config.h"
+#include <commons/string.h>
+#include "utils/logger.h"
+#include <commons/log.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+#include <errno.h>
 
 // Firmas de funciones para inicializar/cargar estructuras del FS
 void inicializar_estructuras_fs();

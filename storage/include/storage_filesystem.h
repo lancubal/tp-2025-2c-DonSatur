@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <commons/collections/dictionary.h>
+#include <commons/bitarray.h>
 
 // Estructura del superblock
 typedef struct {
@@ -12,11 +13,13 @@ typedef struct {
     int total_blocks;   // Número total de bloques
 } superblock_t;
 
-// Estructura para el bitmap
+// Estructura para el bitmap con mmap
 typedef struct {
-    uint8_t* data;      // Array de bits (como bytes)
-    int size_bytes;     // Tamaño en bytes del bitmap
-    int total_bits;     // Número total de bits/bloques
+    t_bitarray* bitarray;     // Bitarray
+    void* mapped_memory;      // Memoria mapeada del archivo
+    int fd;                   // File descriptor del archivo
+    size_t file_size;         // Tamaño del archivo mapeado
+    int total_blocks;         // Número total de bloques
 } bitmap_t;
 
 // Estructura para entrada del índice de hash
