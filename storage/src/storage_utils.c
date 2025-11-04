@@ -16,10 +16,10 @@ void inicializar_estructuras_fs() {
         exit(EXIT_FAILURE);
     }
 
-    log_info(logger, "Iniciando formateo del FS (FRESH_START=TRUE)");
+    log_debug(logger, "Iniciando formateo del FS (FRESH_START=TRUE)");
 
     // PASO 1: Eliminar archivos preexistentes del FS (excepto superblock.config)
-    log_info(logger, "Eliminando archivos preexistentes del FS");
+    log_debug(logger, "Eliminando archivos preexistentes del FS");
 
     // Eliminar bitmap.bin si existe
     if (access(bitmap_path, F_OK) == 0) {
@@ -39,11 +39,7 @@ void inicializar_estructuras_fs() {
     rmdir(files_dir);
 
     // PASO 2: Crear directorio raíz si no existe
-    #ifdef _WIN32
-        _mkdir(root);
-    #else
-        mkdir(root, 0777);
-    #endif
+    mkdir(root, 0777);
 
     // PASO 3: Crear estructuras en memoria a partir del superblock.config
     // Verificar que existe superblock.config
@@ -57,7 +53,7 @@ void inicializar_estructuras_fs() {
         log_error(logger, "Error al cargar superblock.config");
         exit(EXIT_FAILURE);
     }
-    log_info(logger, "Superblock cargado: FS_SIZE=%d, BLOCK_SIZE=%d, TOTAL_BLOCKS=%d",
+    log_debug(logger, "Superblock cargado: FS_SIZE=%d, BLOCK_SIZE=%d, TOTAL_BLOCKS=%d",
              fs_superblock->fs_size, fs_superblock->block_size, fs_superblock->total_blocks);
 
     // Crear bitmap en memoria
@@ -72,7 +68,7 @@ void inicializar_estructuras_fs() {
         log_error(logger, "Error al guardar bitmap.bin");
         exit(EXIT_FAILURE);
     }
-    log_info(logger, "Archivo bitmap.bin creado con %d bloques (%zu bytes)",
+    log_debug(logger, "Archivo bitmap.bin creado con %d bloques (%zu bytes)",
              fs_bitmap->total_blocks, fs_bitmap->file_size);
 
     // Crear índice de hash en memoria
@@ -87,29 +83,17 @@ void inicializar_estructuras_fs() {
         log_error(logger, "Error al guardar blocks_hash_index.config");
         exit(EXIT_FAILURE);
     }
-    log_info(logger, "Archivo blocks_hash_index.config creado correctamente");
+    log_debug(logger, "Archivo blocks_hash_index.config creado correctamente");
 
     // Crear directorios nativos si no existen
     int status;
 
-#ifdef _WIN32
-    status = _mkdir(physical_blocks_dir);
-    if (status != 0 && errno != EEXIST) {
-        log_error(logger, "No se pudo crear el directorio %s", physical_blocks_dir);
-        exit(EXIT_FAILURE);
-    }
-    status = _mkdir(files_dir);
-    if (status != 0 && errno != EEXIST) {
-        log_error(logger, "No se pudo crear el directorio %s", files_dir);
-        exit(EXIT_FAILURE);
-    }
-#else
     status = mkdir(physical_blocks_dir, 0777);
     if (status != 0 && errno != EEXIST) {
         log_error(logger, "No se pudo crear el directorio %s", physical_blocks_dir);
         exit(EXIT_FAILURE);
     } else {
-        log_info(logger, "Directorio physical_blocks creado correctamente");
+        log_debug(logger, "Directorio physical_blocks creado correctamente");
     }
 
     status = mkdir(files_dir, 0777);
@@ -117,12 +101,11 @@ void inicializar_estructuras_fs() {
         log_error(logger, "No se pudo crear el directorio %s", files_dir);
         exit(EXIT_FAILURE);
     } else {
-        log_info(logger, "Directorio files creado correctamente");
+        log_debug(logger, "Directorio files creado correctamente");
     }
-#endif
 
     // PASO 4: Crear archivo inicial "initial_file" con tag "BASE"
-    log_info(logger, "Creando archivo inicial: initial_file:BASE");
+    log_debug(logger, "Creando archivo inicial: initial_file:BASE");
 
     // Crear directorio del file y tag
     if (!crear_file("initial_file")) {
@@ -177,7 +160,29 @@ void inicializar_estructuras_fs() {
     }
 
     free(block_content);
-    log_info(logger, "Archivo inicial initial_file:BASE creado correctamente");
+    log_debug(logger, "Archivo inicial initial_file:BASE creado correctamente");
+
+    // ========== CARGAR ESTRUCTURAS EN MEMORIA ==========
+
+    // Verificar que este cargado el superblock
+    if (!fs_superblock) {
+        log_error(logger, "Error: superblock no está cargado en memoria");
+        exit(EXIT_FAILURE);
+    }
+
+    // Cargar bitmap en memoria
+    if (!cargar_bitmap_desde_archivo(bitmap_path)) {
+        log_error(logger, "Error al cargar bitmap en memoria después de crearlo");
+        exit(EXIT_FAILURE);
+    }
+
+    // Cargar índice de hash en memoria
+    if (!cargar_hash_index_desde_archivo(hashindex_path)) {
+        log_error(logger, "Error al cargar índice de hash en memoria después de crearlo");
+        exit(EXIT_FAILURE);
+    }
+
+    log_debug(logger, "Estructuras FS cargadas en memoria correctamente");
 
     // Liberar memoria
     free(superblock_path);
@@ -186,7 +191,7 @@ void inicializar_estructuras_fs() {
     free(physical_blocks_dir);
     free(files_dir);
 
-    log_info(logger, "Estructuras FS inicializadas correctamente");
+    log_debug(logger, "Estructuras FS inicializadas correctamente");
 }
 
 void cargar_estructuras_fs() {
@@ -244,7 +249,7 @@ void cargar_estructuras_fs() {
         log_error(logger, "Error al cargar superblock desde archivo");
         exit(EXIT_FAILURE);
     }
-    log_info(logger, "Superblock cargado: FS_SIZE=%d, BLOCK_SIZE=%d, TOTAL_BLOCKS=%d",
+    log_debug(logger, "Superblock cargado: FS_SIZE=%d, BLOCK_SIZE=%d, TOTAL_BLOCKS=%d",
              fs_superblock->fs_size, fs_superblock->block_size, fs_superblock->total_blocks);
 
     // Cargar bitmap en memoria
@@ -252,7 +257,7 @@ void cargar_estructuras_fs() {
         log_error(logger, "Error al cargar bitmap desde archivo");
         exit(EXIT_FAILURE);
     }
-    log_info(logger, "Bitmap cargado: %d bloques (%zu bytes)",
+    log_debug(logger, "Bitmap cargado: %d bloques (%zu bytes)",
              fs_bitmap->total_blocks, fs_bitmap->file_size);
 
     // Cargar índice de hash en memoria
@@ -260,7 +265,7 @@ void cargar_estructuras_fs() {
         log_error(logger, "Error al cargar índice de hash desde archivo");
         exit(EXIT_FAILURE);
     }
-    log_info(logger, "Índice de hash cargado correctamente");
+    log_debug(logger, "Índice de hash cargado correctamente");
 
     // Liberar memoria
     free(superblock_path);
@@ -269,7 +274,7 @@ void cargar_estructuras_fs() {
     free(physical_blocks_dir);
     free(files_dir);
 
-    log_info(logger, "Estructuras FS cargadas correctamente desde: %s", root);
+    log_debug(logger, "Estructuras FS cargadas correctamente desde: %s", root);
 }
 
 void liberar_estructuras_fs() {

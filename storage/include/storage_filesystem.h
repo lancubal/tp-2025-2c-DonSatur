@@ -120,4 +120,10 @@ bool crear_hard_link_bloque(const char* filename, const char* tagname, int block
 bool eliminar_hard_link_bloque(const char* filename, const char* tagname, int block_index);
 bool agregar_bloque_a_tag(const char* filename, const char* tagname, int physical_block);
 
+// Funciones para truncate
+bool truncar_archivo(const char* filename, const char* tagname, int nuevo_tamaño);
+bool reducir_tamaño_archivo(const char* filename, const char* tagname, tag_metadata_t* metadata, int nuevo_tamaño);
+bool aumentar_tamaño_archivo(const char* filename, const char* tagname, tag_metadata_t* metadata, int nuevo_tamaño);
+int contar_referencias_bloque_fisico(int physical_block);
+
 #endif // STORAGE_FILESYSTEM_H

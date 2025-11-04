@@ -11,46 +11,71 @@ int storageSocket = -1;
 // Función para manejar la creación de archivos
 bool manejar_storage_create(const char* archivo, const char* tag) {
     if (!archivo || !tag) {
-        log_error(logger, "STORAGE_CREATE: Parámetros inválidos (archivo o tag nulos)");
+        log_error(logger, "[MANEJAR STORAGE CREATE] Parámetros inválidos (archivo o tag nulos)");
         return false;
     }
 
-    log_debug(logger, "STORAGE_CREATE: Creando archivo '%s' con tag '%s'", archivo, tag);
+    log_debug(logger, "[MANEJAR STORAGE CREATE] Creando %s:%s", archivo, tag);
 
     // Verificar si el archivo ya existe
     if (existe_file(archivo)) {
-        log_debug(logger, "STORAGE_CREATE: El archivo '%s' ya existe", archivo);
+        log_debug(logger, "[MANEJAR STORAGE CREATE] El archivo '%s' ya existe", archivo);
 
         // Verificar si el tag ya existe
         if (existe_tag(archivo, tag)) {
-            log_error(logger, "STORAGE_CREATE: El tag '%s' ya existe para el archivo '%s'", tag, archivo);
+            log_error(logger, "[MANEJAR STORAGE CREATE] El tag %s:%s ya existe", archivo, tag);
             return false;
         }
     }
 
     // Crear el tag (esto creará el file automáticamente si no existe)
     if (!crear_tag(archivo, tag)) {
-        log_error(logger, "STORAGE_CREATE: Error al crear tag '%s' para archivo '%s'", tag, archivo);
+        log_error(logger, "[MANEJAR STORAGE CREATE] Error al crear tag %s:%s", archivo, tag);
         return false;
     }
 
     // Crear metadata inicial
     tag_metadata_t* metadata = crear_tag_metadata(0, WORK_IN_PROGRESS);
     if (!metadata) {
-        log_error(logger, "STORAGE_CREATE: Error al crear metadata para '%s:%s'", archivo, tag);
+        log_error(logger, "[MANEJAR STORAGE CREATE] Error al crear metadata para %s:%s", archivo, tag);
         return false;
     }
 
     // Guardar metadata
     if (!guardar_tag_metadata(archivo, tag, metadata)) {
-        log_error(logger, "STORAGE_CREATE: Error al guardar metadata para '%s:%s'", archivo, tag);
+        log_error(logger, "[MANEJAR STORAGE CREATE] Error al guardar metadata para %s:%s", archivo, tag);
         liberar_tag_metadata(metadata);
         return false;
     }
 
     liberar_tag_metadata(metadata);
 
-    log_debug(logger, "STORAGE_CREATE: Archivo '%s:%s' creado exitosamente", archivo, tag);
+    log_debug(logger, "[MANEJAR STORAGE CREATE] %s:%s creado exitosamente", archivo, tag);
+    return true;
+}
+
+// Función para manejar el truncado de archivos
+bool manejar_storage_truncate(const char* archivo, const char* tag, int tamaño) {
+    if (!archivo || !tag || tamaño < 0) {
+        log_error(logger, "[MANEJAR STORAGE TRUNCATE] Parámetros inválidos");
+        return false;
+    }
+
+    log_debug(logger, "[MANEJAR STORAGE TRUNCATE] Truncando %s:%s a %d bytes", archivo, tag, tamaño);
+
+    // Verificar que el tag existe
+    if (!existe_tag(archivo, tag)) {
+        log_error(logger, "[MANEJAR STORAGE TRUNCATE] El tag %s:%s no existe", archivo, tag);
+        return false;
+    }
+
+    // Ejecutar la operación de truncate
+    if (!truncar_archivo(archivo, tag, tamaño)) {
+        log_error(logger, "[MANEJAR STORAGE TRUNCATE] Error al truncar %s:%s a %d bytes", archivo, tag, tamaño);
+        return false;
+    }
+
+    log_debug(logger, "[MANEJAR STORAGE TRUNCATE] %s:%s truncado exitosamente a %d bytes", archivo, tag, tamaño);
     return true;
 }
 
@@ -124,12 +149,27 @@ void procesar_conexion(void *void_args)
         case STORAGE_TRUNCATE:
         {
             log_debug(logger, "Recibido STORAGE_TRUNCATE");
-            sleep(5); // Simular 5 segundos de procesamiento
 
-            // Respuesta mock exitosa
-            t_packet* response = create_packet(OK, 0, NULL, NULL);
+            // Deserializar los datos recibidos
+            t_storage_truncate truncate_request;
+            deserialize_storage_truncate((char*)packet->payload, packet->payload_size, &truncate_request);
+
+            // Aplicar retardo de operación configurado
+            usleep(storage_config->retardo_operacion * 1000); // retardo_operacion está en ms
+
+            // Ejecutar la operación
+            bool success = manejar_storage_truncate(truncate_request.archivo, truncate_request.tag, truncate_request.tamaño);
+
+            // Preparar respuesta
+            OP_CODES response_code = success ? OK : ERROR_OP;
+            t_packet* response = create_packet(response_code, 0, NULL, NULL);
             send_packet(cliente_socket, response);
             destroy_packet(response);
+
+            // Liberar memoria de la deserialización
+            if (truncate_request.archivo) free(truncate_request.archivo);
+            if (truncate_request.tag) free(truncate_request.tag);
+
             break;
         }
         case STORAGE_WRITE:

@@ -221,14 +221,21 @@ bool esta_bloque_ocupado(int block_number) {
 }
 
 int buscar_bloque_libre() {
-    if (!fs_bitmap || !fs_bitmap->bitarray) return -1;
+    if (!fs_bitmap || !fs_bitmap->bitarray) {
+        log_error(logger, "[BUSCAR BLOQUE LIBRE] Bitmap no inicializado");
+        return -1;
+    }
+
+    log_debug(logger, "[BUSCAR BLOQUE LIBRE] Buscando entre %d bloques", fs_bitmap->total_blocks);
 
     for (int i = 0; i < fs_bitmap->total_blocks; i++) {
         if (!bitarray_test_bit(fs_bitmap->bitarray, i)) {
+            log_debug(logger, "[BUSCAR BLOQUE LIBRE] Bloque libre encontrado: %d", i);
             return i;
         }
     }
 
+    log_error(logger, "[BUSCAR BLOQUE LIBRE] No hay bloques libres");
     return -1; // No hay bloques libres
 }
 
@@ -377,15 +384,24 @@ char* calcular_hash_md5(const void* data, size_t size) {
 }
 
 int buscar_o_crear_bloque_por_contenido(const void* data, size_t size) {
-    if (!data || size == 0) return -1;
+    if (!data || size == 0) {
+        log_error(logger, "[BUSCAR O CREAR BLOQUE] Datos inválidos");
+        return -1;
+    }
 
     // Calcular hash del contenido
     char* hash = calcular_hash_md5(data, size);
-    if (!hash) return -1;
+    if (!hash) {
+        log_error(logger, "[BUSCAR O CREAR BLOQUE] Error al calcular hash MD5");
+        return -1;
+    }
+
+    log_debug(logger, "[BUSCAR O CREAR BLOQUE] Hash calculado: %s", hash);
 
     // Buscar si ya existe un bloque con este hash
     int existing_block = buscar_bloque_por_hash(hash);
     if (existing_block != -1) {
+        log_debug(logger, "[BUSCAR O CREAR BLOQUE] Bloque existente encontrado: %d", existing_block);
         free(hash);
         return existing_block; // Reutilizar bloque existente (deduplicación)
     }
@@ -393,12 +409,16 @@ int buscar_o_crear_bloque_por_contenido(const void* data, size_t size) {
     // No existe, buscar un bloque libre
     int new_block = buscar_bloque_libre();
     if (new_block == -1) {
+        log_error(logger, "[BUSCAR O CREAR BLOQUE] No hay bloques libres disponibles");
         free(hash);
         return -1; // No hay bloques libres
     }
 
+    log_debug(logger, "[BUSCAR O CREAR BLOQUE] Bloque libre encontrado: %d", new_block);
+
     // Escribir el contenido al archivo físico
     if (!escribir_bloque_fisico(new_block, data, size)) {
+        log_error(logger, "[BUSCAR O CREAR BLOQUE] Error al escribir bloque físico %d", new_block);
         free(hash);
         return -1; // Error al escribir
     }
@@ -406,6 +426,8 @@ int buscar_o_crear_bloque_por_contenido(const void* data, size_t size) {
     // Marcar el bloque como ocupado y agregar al índice de hash
     marcar_bloque_ocupado(new_block);
     agregar_hash_entry(hash, new_block);
+
+    log_debug(logger, "[BUSCAR O CREAR BLOQUE] Bloque %d creado exitosamente", new_block);
 
     free(hash);
     return new_block;
@@ -947,4 +969,150 @@ bool agregar_bloque_a_tag(const char* filename, const char* tagname, int physica
 
         return false;
     }
+}
+
+// Función para contar cuántas referencias tiene un bloque físico
+int contar_referencias_bloque_fisico(int physical_block) {
+    if (physical_block < 0) return 0;
+
+    char* physical_block_path = obtener_path_bloque_fisico(physical_block);
+    if (!physical_block_path) return 0;
+
+    struct stat st;
+    if (stat(physical_block_path, &st) == 0) {
+        free(physical_block_path);
+        return st.st_nlink;
+    }
+
+    free(physical_block_path);
+    return 0;
+}
+
+// Función para reducir el tamaño de un archivo eliminando bloques del final
+bool reducir_tamaño_archivo(const char* filename, const char* tagname, tag_metadata_t* metadata, int nuevo_tamaño) {
+    if (!metadata || nuevo_tamaño < 0) return false;
+
+    int block_size = fs_superblock ? fs_superblock->block_size : 1024;
+    int bloques_necesarios = (nuevo_tamaño + block_size - 1) / block_size;
+    int bloques_actuales = list_size(metadata->blocks);
+
+    // Eliminar bloques desde el final
+    for (int i = bloques_actuales - 1; i >= bloques_necesarios; i--) {
+        // Obtener el bloque físico al que apunta este bloque lógico
+        int* physical_block_ptr = (int*)list_get(metadata->blocks, i);
+        if (!physical_block_ptr) continue;
+
+        int physical_block = *physical_block_ptr;
+
+        // Eliminar el hard link
+        if (!eliminar_hard_link_bloque(filename, tagname, i)) {
+            log_warning(logger, "[REDUCIR TAMAÑO ARCHIVO] No se pudo eliminar hard link del bloque lógico %d", i);
+            continue;
+        }
+
+        // Verificar si este bloque físico tiene más referencias
+        int referencias = contar_referencias_bloque_fisico(physical_block);
+
+        // Si solo tiene 1 referencia (el archivo físico original), marcar como libre
+        if (referencias <= 1) {
+            marcar_bloque_libre(physical_block);
+            log_debug(logger, "[REDUCIR TAMAÑO ARCHIVO] Bloque físico %d marcado como libre (sin más referencias)", physical_block);
+        } else {
+            log_debug(logger, "[REDUCIR TAMAÑO ARCHIVO] Bloque físico %d mantiene %d referencias", physical_block, referencias);
+        }
+
+        // Remover de la lista de metadata
+        list_remove_and_destroy_element(metadata->blocks, i, free);
+    }
+
+    return true;
+}
+
+// Función para aumentar el tamaño de un archivo agregando bloques que apuntan al bloque 0
+bool aumentar_tamaño_archivo(const char* filename, const char* tagname, tag_metadata_t* metadata, int nuevo_tamaño) {
+    if (!metadata || nuevo_tamaño < 0) return false;
+
+    int block_size = fs_superblock ? fs_superblock->block_size : 1024;
+    int bloques_necesarios = (nuevo_tamaño + block_size - 1) / block_size;
+    int bloques_actuales = list_size(metadata->blocks);
+
+    // Verificar que el bloque físico 0 existe
+    if (!existe_bloque_fisico(0)) {
+        log_error(logger, "[AUMENTAR TAMAÑO ARCHIVO] El bloque físico 0 no existe");
+        return false;
+    }
+
+    // Agregar bloques lógicos apuntando al bloque físico 0
+    for (int i = bloques_actuales; i < bloques_necesarios; i++) {
+        // Agregar bloque a la lista
+        int* block_num = malloc(sizeof(int));
+        *block_num = 0; // Todos los nuevos bloques apuntan al bloque físico 0
+        list_add(metadata->blocks, block_num);
+
+        // Crear hard link
+        if (!crear_hard_link_bloque(filename, tagname, i, 0)) {
+            log_error(logger, "[AUMENTAR TAMAÑO ARCHIVO] Error al crear hard link para bloque lógico %d", i);
+            // Remover el bloque que acabamos de agregar
+            list_remove_and_destroy_element(metadata->blocks, list_size(metadata->blocks) - 1, free);
+            return false;
+        }
+
+        log_debug(logger, "[AUMENTAR TAMAÑO ARCHIVO] Creado bloque lógico %d apuntando al bloque físico 0", i);
+    }
+
+    return true;
+}
+
+// Función principal para truncar un archivo
+bool truncar_archivo(const char* filename, const char* tagname, int nuevo_tamaño) {
+    if (!filename || !tagname || nuevo_tamaño < 0) {
+        log_error(logger, "[TRUNCAR ARCHIVO] Parámetros inválidos");
+        return false;
+    }
+
+    // Verificar que el tag existe
+    if (!existe_tag(filename, tagname)) {
+        log_error(logger, "[TRUNCAR ARCHIVO] El tag %s:%s no existe", filename, tagname);
+        return false;
+    }
+
+    // Cargar metadata actual
+    tag_metadata_t* metadata;
+    if (!cargar_tag_metadata(filename, tagname, &metadata)) {
+        log_error(logger, "[TRUNCAR ARCHIVO] Error al cargar metadata de %s:%s", filename, tagname);
+        return false;
+    }
+
+    int tamaño_actual = metadata->tamaño;
+    log_debug(logger, "[TRUNCAR ARCHIVO] %s:%s de %d bytes a %d bytes", filename, tagname, tamaño_actual, nuevo_tamaño);
+
+    bool success = true;
+
+    if (nuevo_tamaño < tamaño_actual) {
+        // Reducir tamaño
+        success = reducir_tamaño_archivo(filename, tagname, metadata, nuevo_tamaño);
+    } else if (nuevo_tamaño > tamaño_actual) {
+        // Aumentar tamaño
+        success = aumentar_tamaño_archivo(filename, tagname, metadata, nuevo_tamaño);
+    }
+    // Si nuevo_tamaño == tamaño_actual, no hacer nada
+
+    if (success) {
+        // Actualizar metadata
+        metadata->tamaño = nuevo_tamaño;
+
+        // Guardar metadata actualizada
+        success = guardar_tag_metadata(filename, tagname, metadata);
+
+        if (success) {
+            log_debug(logger, "[TRUNCAR ARCHIVO] %s:%s truncado exitosamente a %d bytes", filename, tagname, nuevo_tamaño);
+        } else {
+            log_error(logger, "[TRUNCAR ARCHIVO] Error al guardar metadata actualizada de %s:%s", filename, tagname);
+        }
+    } else {
+        log_error(logger, "[TRUNCAR ARCHIVO] Error al truncar %s:%s", filename, tagname);
+    }
+
+    liberar_tag_metadata(metadata);
+    return success;
 }

@@ -21,4 +21,8 @@ int server_escuchar(char* server_name);
 void procesar_conexion(void* void_args);
 void fin_conexion();
 
+// Funciones para manejar operaciones Storage
+bool manejar_storage_create(const char* archivo, const char* tag);
+bool manejar_storage_truncate(const char* archivo, const char* tag, int tamaño);
+
 #endif // STORAGE_CONEXION_H

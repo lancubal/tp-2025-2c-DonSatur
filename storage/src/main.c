@@ -1,11 +1,13 @@
 #include "storage_config.h"
 #include "storage_conexion.h"
 #include "storage_utils.h"
+#include "storage_filesystem.h"
 #include <utils/config.h>
 #include <utils/logger.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <commons/collections/list.h>
+#include <string.h>
 
 // Variables globales
 t_log *logger = NULL;
