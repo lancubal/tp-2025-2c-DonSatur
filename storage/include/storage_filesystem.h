@@ -124,6 +124,9 @@ bool crear_hard_link_bloque(const char* filename, const char* tagname, int block
 bool eliminar_hard_link_bloque(const char* filename, const char* tagname, int block_index);
 bool agregar_bloque_a_tag(const char* filename, const char* tagname, int physical_block);
 
+// Funciones para escritura de bloques
+bool escribir_bloque_logico(const char* filename, const char* tagname, int block_index, const void* data, size_t size);
+
 // Funciones para truncate
 bool truncar_archivo(const char* filename, const char* tagname, int nuevo_tamaño);
 bool reducir_tamaño_archivo(const char* filename, const char* tagname, tag_metadata_t* metadata, int nuevo_tamaño);

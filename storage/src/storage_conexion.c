@@ -105,6 +105,89 @@ bool manejar_storage_tag(const char* archivo_origen, const char* tag_origen, con
     return success;
 }
 
+bool manejar_storage_write(const char* archivo, const char* tag, int direccion_base, const char* datos) {
+    if (!archivo || !tag || !datos) {
+        log_error(logger, "[MANEJAR STORAGE WRITE] Parámetros inválidos");
+        return false;
+    }
+
+    log_debug(logger, "[MANEJAR STORAGE WRITE] Escribiendo en %s:%s base:%d datos:'%s'",
+             archivo, tag, direccion_base, datos);
+
+    // Verificar que el tag existe
+    if (!existe_tag(archivo, tag)) {
+        log_error(logger, "[MANEJAR STORAGE WRITE] Tag %s:%s no existe", archivo, tag);
+        return false;
+    }
+
+    // Calcular el bloque lógico y desplazamiento basado en direccion_base
+    extern superblock_t* fs_superblock;
+    if (!fs_superblock) {
+        log_error(logger, "[MANEJAR STORAGE WRITE] Superblock no inicializado");
+        return false;
+    }
+
+    int block_size = fs_superblock->block_size;
+    int block_index = direccion_base / block_size;
+    int offset_en_bloque = direccion_base % block_size;
+
+    log_debug(logger, "[MANEJAR STORAGE WRITE] Dirección %d -> bloque %d, offset %d (tamaño bloque: %d)",
+             direccion_base, block_index, offset_en_bloque, block_size);
+
+    // Por simplicidad, vamos a escribir el contenido completo en el bloque
+    // En una implementación más compleja, se manejaría el offset dentro del bloque
+    size_t datos_len = strlen(datos);
+
+    // Verificar que los datos caben en el bloque
+    if (offset_en_bloque + datos_len > block_size) {
+        log_error(logger, "[MANEJAR STORAGE WRITE] Datos no caben en el bloque (offset:%d + len:%zu > block_size:%d)",
+                 offset_en_bloque, datos_len, block_size);
+        return false;
+    }
+
+    // Crear un buffer del tamaño del bloque e inicializarlo
+    char* buffer_bloque = calloc(block_size, 1);
+    if (!buffer_bloque) {
+        log_error(logger, "[MANEJAR STORAGE WRITE] Error al asignar memoria para buffer");
+        return false;
+    }
+
+    // Si hay offset, primero leer el contenido actual del bloque
+    if (offset_en_bloque > 0) {
+        // Intentar leer el contenido actual del bloque
+        char* bloque_path = obtener_path_logical_block(archivo, tag, block_index);
+        if (bloque_path && access(bloque_path, F_OK) == 0) {
+            // El bloque existe, leer su contenido actual
+            tag_metadata_t* metadata = NULL;
+            if (cargar_tag_metadata(archivo, tag, &metadata)) {
+                if (block_index < list_size(metadata->blocks)) {
+                    int* physical_block_ptr = list_get(metadata->blocks, block_index);
+                    if (physical_block_ptr) {
+                        leer_bloque_fisico(*physical_block_ptr, buffer_bloque, block_size);
+                    }
+                }
+                liberar_tag_metadata(metadata);
+            }
+        }
+        free(bloque_path);
+    }
+
+    // Copiar los nuevos datos en la posición correcta del buffer
+    memcpy(buffer_bloque + offset_en_bloque, datos, datos_len);
+
+    // Escribir el bloque completo
+    bool success = escribir_bloque_logico(archivo, tag, block_index, buffer_bloque, block_size);
+
+    if (success) {
+        log_debug(logger, "[MANEJAR STORAGE WRITE] Escritura exitosa en %s:%s bloque %d", archivo, tag, block_index);
+    } else {
+        log_error(logger, "[MANEJAR STORAGE WRITE] Error al escribir en %s:%s bloque %d", archivo, tag, block_index);
+    }
+
+    free(buffer_bloque);
+    return success;
+}
+
 bool manejar_storage_commit(const char* archivo, const char* tag) {
     if (!archivo || !tag) {
         log_error(logger, "[MANEJAR STORAGE COMMIT] Parámetros inválidos");
@@ -226,12 +309,25 @@ void procesar_conexion(void *void_args)
         case STORAGE_WRITE:
         {
             log_debug(logger, "Recibido STORAGE_WRITE");
-            sleep(5); // Simular 5 segundos de procesamiento
 
-            // Respuesta mock exitosa
-            t_packet* response = create_packet(OK, 0, NULL, NULL);
+            // Deserializar la estructura t_storage_write
+            t_storage_write write_request;
+            deserialize_storage_write(packet->payload, packet->payload_size, &write_request);
+
+            // Ejecutar la operación
+            bool success = manejar_storage_write(write_request.archivo, write_request.tag,
+                                               write_request.direccion_base, write_request.datos);
+
+            // Enviar respuesta
+            t_packet* response = create_packet(success ? OK : ERROR_OP, 0, NULL, NULL);
             send_packet(cliente_socket, response);
             destroy_packet(response);
+
+            // Liberar memoria
+            if (write_request.archivo) free(write_request.archivo);
+            if (write_request.tag) free(write_request.tag);
+            if (write_request.datos) free(write_request.datos);
+
             break;
         }
         case STORAGE_READ:

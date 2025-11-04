@@ -24,6 +24,7 @@ void fin_conexion();
 // Funciones para manejar operaciones Storage
 bool manejar_storage_create(const char* archivo, const char* tag);
 bool manejar_storage_truncate(const char* archivo, const char* tag, int tamaño);
+bool manejar_storage_write(const char* archivo, const char* tag, int direccion_base, const char* datos);
 bool manejar_storage_tag(const char* archivo_origen, const char* tag_origen, const char* archivo_destino, const char* tag_destino);
 bool manejar_storage_commit(const char* archivo, const char* tag);
 

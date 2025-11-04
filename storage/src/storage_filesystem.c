@@ -1347,3 +1347,148 @@ bool commit_tag(const char* filename, const char* tagname) {
     liberar_tag_metadata(metadata);
     return success;
 }
+
+// ==================== FUNCIONES DE ESCRITURA DE BLOQUE ====================
+
+/**
+ * @brief Escribe contenido en un bloque lógico específico de un File:Tag
+ * @param filename Nombre del archivo
+ * @param tagname Nombre del tag
+ * @param block_index Índice del bloque lógico a escribir
+ * @param data Datos a escribir
+ * @param size Tamaño de los datos
+ * @return true si la escritura fue exitosa, false en caso contrario
+ */
+bool escribir_bloque_logico(const char* filename, const char* tagname, int block_index, const void* data, size_t size) {
+    if (!filename || !tagname || !data || block_index < 0) {
+        log_error(logger, "[ESCRIBIR BLOQUE] Parámetros inválidos");
+        return false;
+    }
+
+    log_debug(logger, "[ESCRIBIR BLOQUE] Escribiendo en %s:%s bloque %d (%zu bytes)",
+             filename, tagname, block_index, size);
+
+    // Verificar que el tag existe
+    if (!existe_tag(filename, tagname)) {
+        log_error(logger, "[ESCRIBIR BLOQUE] El tag %s:%s no existe", filename, tagname);
+        return false;
+    }
+
+    // Cargar metadata del tag
+    tag_metadata_t* metadata = NULL;
+    if (!cargar_tag_metadata(filename, tagname, &metadata)) {
+        log_error(logger, "[ESCRIBIR BLOQUE] Error al cargar metadata de %s:%s", filename, tagname);
+        return false;
+    }
+
+    // Verificar que el tag no esté en estado COMMITED
+    if (metadata->estado == COMMITED) {
+        log_error(logger, "[ESCRIBIR BLOQUE] No se puede escribir en %s:%s: estado COMMITED", filename, tagname);
+        liberar_tag_metadata(metadata);
+        return false;
+    }
+
+    // Verificar que el bloque lógico esté asignado
+    if (block_index >= list_size(metadata->blocks)) {
+        log_error(logger, "[ESCRIBIR BLOQUE] Bloque lógico %d no asignado en %s:%s (total: %d bloques)",
+                 block_index, filename, tagname, list_size(metadata->blocks));
+        liberar_tag_metadata(metadata);
+        return false;
+    }
+
+    // Obtener el bloque físico actual asignado al bloque lógico
+    int* physical_block_ptr = list_get(metadata->blocks, block_index);
+    if (!physical_block_ptr) {
+        log_error(logger, "[ESCRIBIR BLOQUE] Error al obtener bloque físico para bloque lógico %d", block_index);
+        liberar_tag_metadata(metadata);
+        return false;
+    }
+    int physical_block_actual = *physical_block_ptr;
+
+    log_debug(logger, "[ESCRIBIR BLOQUE] Bloque lógico %d apunta a bloque físico %d", block_index, physical_block_actual);
+
+    // Contar cuántas referencias tiene el bloque físico actual
+    int referencias = contar_referencias_bloque_fisico(physical_block_actual);
+    log_debug(logger, "[ESCRIBIR BLOQUE] Bloque físico %d tiene %d referencias", physical_block_actual, referencias);
+
+    int bloque_a_escribir = physical_block_actual;
+
+    // Si el bloque físico tiene más de una referencia, hacer copy-on-write
+    if (referencias > 1) {
+        log_debug(logger, "[ESCRIBIR BLOQUE] Copy-on-write necesario (múltiples referencias)");
+
+        // Buscar un bloque físico libre
+        int nuevo_bloque = buscar_bloque_libre();
+        if (nuevo_bloque < 0) {
+            log_error(logger, "[ESCRIBIR BLOQUE] No hay bloques físicos libres disponibles");
+            liberar_tag_metadata(metadata);
+            return false;
+        }
+
+        // Marcar el nuevo bloque como ocupado
+        if (!marcar_bloque_ocupado(nuevo_bloque)) {
+            log_error(logger, "[ESCRIBIR BLOQUE] Error al marcar bloque %d como ocupado", nuevo_bloque);
+            liberar_tag_metadata(metadata);
+            return false;
+        }
+
+        // Crear el archivo del nuevo bloque físico
+        if (!crear_bloque_fisico(nuevo_bloque)) {
+            log_error(logger, "[ESCRIBIR BLOQUE] Error al crear bloque físico %d", nuevo_bloque);
+            marcar_bloque_libre(nuevo_bloque);
+            liberar_tag_metadata(metadata);
+            return false;
+        }
+
+        // Eliminar el hard link al bloque anterior
+        if (!eliminar_hard_link_bloque(filename, tagname, block_index)) {
+            log_error(logger, "[ESCRIBIR BLOQUE] Error al eliminar hard link al bloque anterior");
+            eliminar_bloque_fisico(nuevo_bloque);
+            marcar_bloque_libre(nuevo_bloque);
+            liberar_tag_metadata(metadata);
+            return false;
+        }
+
+        // Crear hard link al nuevo bloque
+        if (!crear_hard_link_bloque(filename, tagname, block_index, nuevo_bloque)) {
+            log_error(logger, "[ESCRIBIR BLOQUE] Error al crear hard link al nuevo bloque %d", nuevo_bloque);
+            // Revertir: restaurar hard link anterior
+            crear_hard_link_bloque(filename, tagname, block_index, physical_block_actual);
+            eliminar_bloque_fisico(nuevo_bloque);
+            marcar_bloque_libre(nuevo_bloque);
+            liberar_tag_metadata(metadata);
+            return false;
+        }
+
+        // Actualizar la lista de bloques en memoria
+        int* nuevo_bloque_ptr = malloc(sizeof(int));
+        *nuevo_bloque_ptr = nuevo_bloque;
+        list_replace(metadata->blocks, block_index, nuevo_bloque_ptr);
+
+        bloque_a_escribir = nuevo_bloque;
+        log_debug(logger, "[ESCRIBIR BLOQUE] Copy-on-write completado: bloque lógico %d ahora apunta a bloque físico %d",
+                 block_index, nuevo_bloque);
+    } else {
+        log_debug(logger, "[ESCRIBIR BLOQUE] Escritura directa (única referencia)");
+    }
+
+    // Escribir los datos en el bloque físico
+    if (!escribir_bloque_fisico(bloque_a_escribir, data, size)) {
+        log_error(logger, "[ESCRIBIR BLOQUE] Error al escribir datos en bloque físico %d", bloque_a_escribir);
+        liberar_tag_metadata(metadata);
+        return false;
+    }
+
+    // Guardar metadata actualizada
+    if (!guardar_tag_metadata(filename, tagname, metadata)) {
+        log_error(logger, "[ESCRIBIR BLOQUE] Error al guardar metadata actualizada");
+        liberar_tag_metadata(metadata);
+        return false;
+    }
+
+    log_debug(logger, "[ESCRIBIR BLOQUE] Escritura exitosa en %s:%s bloque %d -> bloque físico %d",
+             filename, tagname, block_index, bloque_a_escribir);
+
+    liberar_tag_metadata(metadata);
+    return true;
+}
