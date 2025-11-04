@@ -70,4 +70,13 @@ char* calcular_hash_md5(const void* data, size_t size);
 int buscar_o_crear_bloque_por_contenido(const void* data, size_t size);
 bool verificar_integridad_bloque(int block_number, const void* data, size_t size);
 
+// Funciones para manejo de bloques físicos (archivos)
+char* obtener_path_bloque_fisico(int block_number);
+bool crear_bloque_fisico(int block_number);
+bool escribir_bloque_fisico(int block_number, const void* data, size_t size);
+bool leer_bloque_fisico(int block_number, void* buffer, size_t size);
+bool eliminar_bloque_fisico(int block_number);
+bool existe_bloque_fisico(int block_number);
+bool liberar_bloque_completo(int block_number);
+
 #endif // STORAGE_FILESYSTEM_H

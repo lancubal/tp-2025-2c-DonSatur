@@ -1,4 +1,5 @@
 #include "storage_filesystem.h"
+#include "storage_config.h"
 #include <commons/string.h>
 #include <commons/log.h>
 #include <commons/crypto.h>
@@ -394,6 +395,12 @@ int buscar_o_crear_bloque_por_contenido(const void* data, size_t size) {
         return -1; // No hay bloques libres
     }
 
+    // Escribir el contenido al archivo físico
+    if (!escribir_bloque_fisico(new_block, data, size)) {
+        free(hash);
+        return -1; // Error al escribir
+    }
+
     // Marcar el bloque como ocupado y agregar al índice de hash
     marcar_bloque_ocupado(new_block);
     agregar_hash_entry(hash, new_block);
@@ -401,7 +408,6 @@ int buscar_o_crear_bloque_por_contenido(const void* data, size_t size) {
     free(hash);
     return new_block;
 }
-
 bool verificar_integridad_bloque(int block_number, const void* data, size_t size) {
     if (!data || size == 0) return false;
 
@@ -423,4 +429,151 @@ bool verificar_integridad_bloque(int block_number, const void* data, size_t size
     free(current_hash);
 
     return integrity_ok;
+}
+
+// ========== FUNCIONES PARA MANEJO DE BLOQUES FÍSICOS ==========
+
+char* obtener_path_bloque_fisico(int block_number) {
+    if (!fs_superblock || block_number < 0) return NULL;
+
+    // Obtener el directorio raíz desde la configuración (necesitamos acceso a storage_config)
+    extern storage_config_t* storage_config;
+    if (!storage_config) return NULL;
+
+    return string_from_format("%s/physical_blocks/block%04d.dat",
+                             storage_config->punto_montaje, block_number);
+}
+
+bool crear_bloque_fisico(int block_number) {
+    if (!fs_superblock || block_number < 0) return false;
+
+    char* path = obtener_path_bloque_fisico(block_number);
+    if (!path) return false;
+
+    FILE* file = fopen(path, "wb");
+    if (!file) {
+        free(path);
+        return false;
+    }
+
+    // Crear archivo del tamaño de bloque definido en superbloque
+    char* zero_data = calloc(fs_superblock->block_size, 1);
+    if (!zero_data) {
+        fclose(file);
+        free(path);
+        return false;
+    }
+
+    size_t written = fwrite(zero_data, 1, fs_superblock->block_size, file);
+    bool success = (written == fs_superblock->block_size);
+
+    free(zero_data);
+    fclose(file);
+    free(path);
+
+    return success;
+}
+
+bool escribir_bloque_fisico(int block_number, const void* data, size_t size) {
+    if (!fs_superblock || !data || block_number < 0) return false;
+
+    // Verificar que el tamaño no exceda el tamaño de bloque
+    if (size > fs_superblock->block_size) return false;
+
+    char* path = obtener_path_bloque_fisico(block_number);
+    if (!path) return false;
+
+    FILE* file = fopen(path, "r+b");
+    if (!file) {
+        // Si no existe, crearlo primero
+        if (!crear_bloque_fisico(block_number)) {
+            free(path);
+            return false;
+        }
+        file = fopen(path, "r+b");
+        if (!file) {
+            free(path);
+            return false;
+        }
+    }
+
+    // Escribir los datos al inicio del archivo
+    size_t written = fwrite(data, 1, size, file);
+
+    // Si el tamaño es menor que el bloque, rellenar con ceros
+    if (size < fs_superblock->block_size) {
+        char* padding = calloc(fs_superblock->block_size - size, 1);
+        if (padding) {
+            fwrite(padding, 1, fs_superblock->block_size - size, file);
+            free(padding);
+        }
+    }
+
+    fclose(file);
+    free(path);
+
+    return written == size;
+}
+
+bool leer_bloque_fisico(int block_number, void* buffer, size_t size) {
+    if (!fs_superblock || !buffer || block_number < 0) return false;
+
+    // Verificar que el tamaño no exceda el tamaño de bloque
+    if (size > fs_superblock->block_size) return false;
+
+    char* path = obtener_path_bloque_fisico(block_number);
+    if (!path) return false;
+
+    FILE* file = fopen(path, "rb");
+    if (!file) {
+        free(path);
+        return false;
+    }
+
+    size_t read_bytes = fread(buffer, 1, size, file);
+    fclose(file);
+    free(path);
+
+    return read_bytes == size;
+}
+
+bool eliminar_bloque_fisico(int block_number) {
+    if (block_number < 0) return false;
+
+    char* path = obtener_path_bloque_fisico(block_number);
+    if (!path) return false;
+
+    bool success = (remove(path) == 0);
+    free(path);
+
+    return success;
+}
+
+bool existe_bloque_fisico(int block_number) {
+    if (block_number < 0) return false;
+
+    char* path = obtener_path_bloque_fisico(block_number);
+    if (!path) return false;
+
+    bool exists = (access(path, F_OK) == 0);
+    free(path);
+
+    return exists;
+}
+
+bool liberar_bloque_completo(int block_number) {
+    if (block_number < 0) return false;
+
+    // Marcar bloque como libre en bitmap
+    if (!marcar_bloque_libre(block_number)) {
+        return false;
+    }
+
+    // Eliminar entrada del índice de hash
+    eliminar_hash_entry(block_number);
+
+    // Eliminar archivo físico
+    eliminar_bloque_fisico(block_number);
+
+    return true;
 }
