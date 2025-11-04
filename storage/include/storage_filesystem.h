@@ -65,4 +65,9 @@ int buscar_bloque_por_hash(const char* hash);
 char* buscar_hash_por_bloque(int block_number);
 void eliminar_hash_entry(int block_number);
 
+// Funciones auxiliares para manejo de bloques con hash MD5
+char* calcular_hash_md5(const void* data, size_t size);
+int buscar_o_crear_bloque_por_contenido(const void* data, size_t size);
+bool verificar_integridad_bloque(int block_number, const void* data, size_t size);
+
 #endif // STORAGE_FILESYSTEM_H

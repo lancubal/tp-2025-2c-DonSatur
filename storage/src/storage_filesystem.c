@@ -1,6 +1,7 @@
 #include "storage_filesystem.h"
 #include <commons/string.h>
 #include <commons/log.h>
+#include <commons/crypto.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -276,13 +277,21 @@ bool cargar_hash_index_desde_archivo(const char* path) {
 
     char line[256];
     while (fgets(line, sizeof(line), file)) {
-        // Formato esperado: "hash=block_number\n"
+        // Remover salto de línea
+        line[strcspn(line, "\n")] = 0;
+
+        // Formato esperado: "hash=blockXXXX"
         char* equals = strchr(line, '=');
-        if (equals) {
+        if (equals && strlen(line) > 0) {
             *equals = '\0';
-            char* hash = line;
-            int block_number = atoi(equals + 1);
-            agregar_hash_entry(hash, block_number);
+            char* hash_md5 = line;
+            char* block_name = equals + 1;
+
+            // Extraer número de bloque de "blockXXXX"
+            if (strncmp(block_name, "block", 5) == 0) {
+                int block_number = atoi(block_name + 5);
+                agregar_hash_entry(hash_md5, block_number);
+            }
         }
     }
 
@@ -296,8 +305,13 @@ bool guardar_hash_index_en_archivo(const char* path) {
     FILE* file = fopen(path, "w");
     if (!file) return false;
 
-    // TODO: Implementar iteración sobre el diccionario para guardar todas las entradas
-    // Por ahora, el archivo se mantiene como está (puede estar vacío)
+    // Iterar sobre todas las entradas hash->block y guardarlas
+    void escribir_entrada(char* hash, void* block_ptr) {
+        int block_number = *(int*)block_ptr;
+        fprintf(file, "%s=block%04d\n", hash, block_number);
+    }
+
+    dictionary_iterator(fs_hash_index->hash_to_block, escribir_entrada);
 
     fclose(file);
     return true;
@@ -348,4 +362,65 @@ void eliminar_hash_entry(int block_number) {
     }
 
     free(block_str);
+}
+
+// ========== FUNCIONES AUXILIARES PARA MANEJO DE BLOQUES CON HASH ==========
+
+char* calcular_hash_md5(const void* data, size_t size) {
+    if (!data || size == 0) return NULL;
+
+    // Usar la función crypto_md5 de commons
+    return crypto_md5((char*)data, size);
+}
+
+int buscar_o_crear_bloque_por_contenido(const void* data, size_t size) {
+    if (!data || size == 0) return -1;
+
+    // Calcular hash del contenido
+    char* hash = calcular_hash_md5(data, size);
+    if (!hash) return -1;
+
+    // Buscar si ya existe un bloque con este hash
+    int existing_block = buscar_bloque_por_hash(hash);
+    if (existing_block != -1) {
+        free(hash);
+        return existing_block; // Reutilizar bloque existente (deduplicación)
+    }
+
+    // No existe, buscar un bloque libre
+    int new_block = buscar_bloque_libre();
+    if (new_block == -1) {
+        free(hash);
+        return -1; // No hay bloques libres
+    }
+
+    // Marcar el bloque como ocupado y agregar al índice de hash
+    marcar_bloque_ocupado(new_block);
+    agregar_hash_entry(hash, new_block);
+
+    free(hash);
+    return new_block;
+}
+
+bool verificar_integridad_bloque(int block_number, const void* data, size_t size) {
+    if (!data || size == 0) return false;
+
+    // Obtener el hash almacenado para este bloque
+    char* stored_hash = buscar_hash_por_bloque(block_number);
+    if (!stored_hash) return false;
+
+    // Calcular hash del contenido actual
+    char* current_hash = calcular_hash_md5(data, size);
+    if (!current_hash) {
+        free(stored_hash);
+        return false;
+    }
+
+    // Comparar hashes
+    bool integrity_ok = strcmp(stored_hash, current_hash) == 0;
+
+    free(stored_hash);
+    free(current_hash);
+
+    return integrity_ok;
 }
