@@ -9,10 +9,10 @@ typedef struct
 int storageSocket = -1;
 
 // Función para manejar la creación de archivos
-bool manejar_storage_create(const char* archivo, const char* tag) {
+storage_error_t manejar_storage_create(const char* archivo, const char* tag) {
     if (!archivo || !tag) {
-        log_error(logger, "[MANEJAR STORAGE CREATE] Parámetros inválidos (archivo o tag nulos)");
-        return false;
+        storage_log_error(logger, STORAGE_ERROR_PARAMETROS_INVALIDOS, "archivo o tag nulos en CREATE");
+        return STORAGE_ERROR_PARAMETROS_INVALIDOS;
     }
 
     log_debug(logger, "[MANEJAR STORAGE CREATE] Creando %s:%s", archivo, tag);
@@ -23,92 +23,124 @@ bool manejar_storage_create(const char* archivo, const char* tag) {
 
         // Verificar si el tag ya existe
         if (existe_tag(archivo, tag)) {
-            log_error(logger, "[MANEJAR STORAGE CREATE] El tag %s:%s ya existe", archivo, tag);
-            return false;
+            storage_log_error(logger, STORAGE_ERROR_FILE_TAG_PREEXISTENTE,
+                            string_from_format("El tag %s:%s ya existe", archivo, tag));
+            return STORAGE_ERROR_FILE_TAG_PREEXISTENTE;
         }
     }
 
     // Crear el tag (esto creará el file automáticamente si no existe)
     if (!crear_tag(archivo, tag)) {
-        log_error(logger, "[MANEJAR STORAGE CREATE] Error al crear tag %s:%s", archivo, tag);
-        return false;
+        storage_log_error(logger, STORAGE_ERROR_FILESYSTEM_ERROR,
+                        string_from_format("Error al crear tag %s:%s", archivo, tag));
+        return STORAGE_ERROR_FILESYSTEM_ERROR;
     }
 
     // Crear metadata inicial
     tag_metadata_t* metadata = crear_tag_metadata(0, WORK_IN_PROGRESS);
     if (!metadata) {
-        log_error(logger, "[MANEJAR STORAGE CREATE] Error al crear metadata para %s:%s", archivo, tag);
-        return false;
+        storage_log_error(logger, STORAGE_ERROR_MEMORIA_INSUFICIENTE,
+                        string_from_format("Error al crear metadata para %s:%s", archivo, tag));
+        return STORAGE_ERROR_MEMORIA_INSUFICIENTE;
     }
 
     // Guardar metadata
     if (!guardar_tag_metadata(archivo, tag, metadata)) {
-        log_error(logger, "[MANEJAR STORAGE CREATE] Error al guardar metadata para %s:%s", archivo, tag);
+        storage_log_error(logger, STORAGE_ERROR_FILESYSTEM_ERROR,
+                        string_from_format("Error al guardar metadata para %s:%s", archivo, tag));
         liberar_tag_metadata(metadata);
-        return false;
+        return STORAGE_ERROR_FILESYSTEM_ERROR;
     }
 
     liberar_tag_metadata(metadata);
 
     log_debug(logger, "[MANEJAR STORAGE CREATE] %s:%s creado exitosamente", archivo, tag);
-    return true;
+    return STORAGE_SUCCESS;
 }
 
 // Función para manejar el truncado de archivos
-bool manejar_storage_truncate(const char* archivo, const char* tag, int tamaño) {
+storage_error_t manejar_storage_truncate(const char* archivo, const char* tag, int tamaño) {
     if (!archivo || !tag || tamaño < 0) {
-        log_error(logger, "[MANEJAR STORAGE TRUNCATE] Parámetros inválidos");
-        return false;
+        storage_log_error(logger, STORAGE_ERROR_PARAMETROS_INVALIDOS, "parámetros inválidos en TRUNCATE");
+        return STORAGE_ERROR_PARAMETROS_INVALIDOS;
     }
 
     log_debug(logger, "[MANEJAR STORAGE TRUNCATE] Truncando %s:%s a %d bytes", archivo, tag, tamaño);
 
     // Verificar que el tag existe
     if (!existe_tag(archivo, tag)) {
-        log_error(logger, "[MANEJAR STORAGE TRUNCATE] El tag %s:%s no existe", archivo, tag);
-        return false;
+        storage_log_error(logger, STORAGE_ERROR_FILE_TAG_INEXISTENTE,
+                        string_from_format("El tag %s:%s no existe", archivo, tag));
+        return STORAGE_ERROR_FILE_TAG_INEXISTENTE;
     }
+
+    // Verificar que el tag no esté en estado COMMITED
+    tag_metadata_t* metadata = NULL;
+    if (!cargar_tag_metadata(archivo, tag, &metadata)) {
+        storage_log_error(logger, STORAGE_ERROR_FILESYSTEM_ERROR,
+                        string_from_format("Error al cargar metadata de %s:%s", archivo, tag));
+        return STORAGE_ERROR_FILESYSTEM_ERROR;
+    }
+
+    if (metadata->estado == COMMITED) {
+        storage_log_error(logger, STORAGE_ERROR_ESCRITURA_NO_PERMITIDA,
+                        string_from_format("No se puede truncar %s:%s: estado COMMITED", archivo, tag));
+        liberar_tag_metadata(metadata);
+        return STORAGE_ERROR_ESCRITURA_NO_PERMITIDA;
+    }
+
+    liberar_tag_metadata(metadata);
 
     // Ejecutar la operación de truncate
     if (!truncar_archivo(archivo, tag, tamaño)) {
-        log_error(logger, "[MANEJAR STORAGE TRUNCATE] Error al truncar %s:%s a %d bytes", archivo, tag, tamaño);
-        return false;
+        storage_log_error(logger, STORAGE_ERROR_FILESYSTEM_ERROR,
+                        string_from_format("Error al truncar %s:%s a %d bytes", archivo, tag, tamaño));
+        return STORAGE_ERROR_FILESYSTEM_ERROR;
     }
 
     log_debug(logger, "[MANEJAR STORAGE TRUNCATE] %s:%s truncado exitosamente a %d bytes", archivo, tag, tamaño);
-    return true;
+    return STORAGE_SUCCESS;
 }
 
 // Manejar operación STORAGE_TAG: copiar tag origen -> tag destino
-bool manejar_storage_tag(const char* archivo_origen, const char* tag_origen, const char* archivo_destino, const char* tag_destino) {
+storage_error_t manejar_storage_tag(const char* archivo_origen, const char* tag_origen, const char* archivo_destino, const char* tag_destino) {
     if (!archivo_origen || !tag_origen || !archivo_destino || !tag_destino) {
-        log_error(logger, "[MANEJAR STORAGE TAG] Parámetros inválidos");
-        return false;
+        storage_log_error(logger, STORAGE_ERROR_PARAMETROS_INVALIDOS, "parámetros nulos en TAG");
+        return STORAGE_ERROR_PARAMETROS_INVALIDOS;
     }
 
     log_debug(logger, "[MANEJAR STORAGE TAG] Copiando %s:%s -> %s:%s", archivo_origen, tag_origen, archivo_destino, tag_destino);
 
     // Verificar existencia origen
     if (!existe_tag(archivo_origen, tag_origen)) {
-        log_error(logger, "[MANEJAR STORAGE TAG] Tag origen %s:%s no existe", archivo_origen, tag_origen);
-        return false;
+        storage_log_error(logger, STORAGE_ERROR_FILE_TAG_INEXISTENTE,
+                        string_from_format("Tag origen %s:%s no existe", archivo_origen, tag_origen));
+        return STORAGE_ERROR_FILE_TAG_INEXISTENTE;
+    }
+
+    // Verificar que el tag destino no exista ya
+    if (existe_tag(archivo_destino, tag_destino)) {
+        storage_log_error(logger, STORAGE_ERROR_FILE_TAG_PREEXISTENTE,
+                        string_from_format("Tag destino %s:%s ya existe", archivo_destino, tag_destino));
+        return STORAGE_ERROR_FILE_TAG_PREEXISTENTE;
     }
 
     bool success = copiar_tag(archivo_origen, tag_origen, archivo_destino, tag_destino);
 
     if (success) {
         log_debug(logger, "[MANEJAR STORAGE TAG] Copiado exitosamente %s:%s -> %s:%s", archivo_origen, tag_origen, archivo_destino, tag_destino);
+        return STORAGE_SUCCESS;
     } else {
-        log_error(logger, "[MANEJAR STORAGE TAG] Error al copiar %s:%s -> %s:%s", archivo_origen, tag_origen, archivo_destino, tag_destino);
+        storage_log_error(logger, STORAGE_ERROR_FILESYSTEM_ERROR,
+                        string_from_format("Error al copiar %s:%s -> %s:%s", archivo_origen, tag_origen, archivo_destino, tag_destino));
+        return STORAGE_ERROR_FILESYSTEM_ERROR;
     }
-
-    return success;
 }
 
-bool manejar_storage_write(const char* archivo, const char* tag, int direccion_base, const char* datos) {
+storage_error_t manejar_storage_write(const char* archivo, const char* tag, int direccion_base, const char* datos) {
     if (!archivo || !tag || !datos) {
-        log_error(logger, "[MANEJAR STORAGE WRITE] Parámetros inválidos");
-        return false;
+        storage_log_error(logger, STORAGE_ERROR_PARAMETROS_INVALIDOS, "parámetros nulos en WRITE");
+        return STORAGE_ERROR_PARAMETROS_INVALIDOS;
     }
 
     log_debug(logger, "[MANEJAR STORAGE WRITE] Escribiendo en %s:%s base:%d datos:'%s'",
@@ -116,15 +148,42 @@ bool manejar_storage_write(const char* archivo, const char* tag, int direccion_b
 
     // Verificar que el tag existe
     if (!existe_tag(archivo, tag)) {
-        log_error(logger, "[MANEJAR STORAGE WRITE] Tag %s:%s no existe", archivo, tag);
-        return false;
+        storage_log_error(logger, STORAGE_ERROR_FILE_TAG_INEXISTENTE,
+                        string_from_format("Tag %s:%s no existe", archivo, tag));
+        return STORAGE_ERROR_FILE_TAG_INEXISTENTE;
+    }
+
+    // Verificar que el tag no esté en estado COMMITED
+    tag_metadata_t* metadata = NULL;
+    if (!cargar_tag_metadata(archivo, tag, &metadata)) {
+        storage_log_error(logger, STORAGE_ERROR_FILESYSTEM_ERROR,
+                        string_from_format("Error al cargar metadata de %s:%s", archivo, tag));
+        return STORAGE_ERROR_FILESYSTEM_ERROR;
+    }
+
+    if (metadata->estado == COMMITED) {
+        storage_log_error(logger, STORAGE_ERROR_ESCRITURA_NO_PERMITIDA,
+                        string_from_format("No se puede escribir en %s:%s: estado COMMITED", archivo, tag));
+        liberar_tag_metadata(metadata);
+        return STORAGE_ERROR_ESCRITURA_NO_PERMITIDA;
+    }
+
+    // Verificar límites de escritura
+    int datos_len = strlen(datos);
+    if (direccion_base < 0 || direccion_base + datos_len > metadata->tamaño) {
+        storage_log_error(logger, STORAGE_ERROR_ESCRITURA_FUERA_LIMITE,
+                        string_from_format("Escritura fuera de límites en %s:%s (base:%d, datos_len:%d, tamaño:%d)",
+                                         archivo, tag, direccion_base, datos_len, metadata->tamaño));
+        liberar_tag_metadata(metadata);
+        return STORAGE_ERROR_ESCRITURA_FUERA_LIMITE;
     }
 
     // Calcular el bloque lógico y desplazamiento basado en direccion_base
     extern superblock_t* fs_superblock;
     if (!fs_superblock) {
-        log_error(logger, "[MANEJAR STORAGE WRITE] Superblock no inicializado");
-        return false;
+        storage_log_error(logger, STORAGE_ERROR_FILESYSTEM_ERROR, "Superblock no inicializado");
+        liberar_tag_metadata(metadata);
+        return STORAGE_ERROR_FILESYSTEM_ERROR;
     }
 
     int block_size = fs_superblock->block_size;
@@ -135,21 +194,23 @@ bool manejar_storage_write(const char* archivo, const char* tag, int direccion_b
              direccion_base, block_index, offset_en_bloque, block_size);
 
     // Por simplicidad, vamos a escribir el contenido completo en el bloque
-    // En una implementación más compleja, se manejaría el offset dentro del bloque
-    size_t datos_len = strlen(datos);
+    // En una implementación más completa, se manejaría el offset dentro del bloque
 
     // Verificar que los datos caben en el bloque
     if (offset_en_bloque + datos_len > block_size) {
-        log_error(logger, "[MANEJAR STORAGE WRITE] Datos no caben en el bloque (offset:%d + len:%zu > block_size:%d)",
-                 offset_en_bloque, datos_len, block_size);
-        return false;
+        storage_log_error(logger, STORAGE_ERROR_ESCRITURA_FUERA_LIMITE,
+                        string_from_format("Datos no caben en el bloque (offset:%d + len:%d > block_size:%d)",
+                                         offset_en_bloque, datos_len, block_size));
+        liberar_tag_metadata(metadata);
+        return STORAGE_ERROR_ESCRITURA_FUERA_LIMITE;
     }
 
     // Crear un buffer del tamaño del bloque e inicializarlo
     char* buffer_bloque = calloc(block_size, 1);
     if (!buffer_bloque) {
-        log_error(logger, "[MANEJAR STORAGE WRITE] Error al asignar memoria para buffer");
-        return false;
+        storage_log_error(logger, STORAGE_ERROR_MEMORIA_INSUFICIENTE, "Error al asignar memoria para buffer write");
+        liberar_tag_metadata(metadata);
+        return STORAGE_ERROR_MEMORIA_INSUFICIENTE;
     }
 
     // Si hay offset, primero leer el contenido actual del bloque
@@ -158,15 +219,11 @@ bool manejar_storage_write(const char* archivo, const char* tag, int direccion_b
         char* bloque_path = obtener_path_logical_block(archivo, tag, block_index);
         if (bloque_path && access(bloque_path, F_OK) == 0) {
             // El bloque existe, leer su contenido actual
-            tag_metadata_t* metadata = NULL;
-            if (cargar_tag_metadata(archivo, tag, &metadata)) {
-                if (block_index < list_size(metadata->blocks)) {
-                    int* physical_block_ptr = list_get(metadata->blocks, block_index);
-                    if (physical_block_ptr) {
-                        leer_bloque_fisico(*physical_block_ptr, buffer_bloque, block_size);
-                    }
+            if (block_index < list_size(metadata->blocks)) {
+                int* physical_block_ptr = list_get(metadata->blocks, block_index);
+                if (physical_block_ptr) {
+                    leer_bloque_fisico(*physical_block_ptr, buffer_bloque, block_size);
                 }
-                liberar_tag_metadata(metadata);
             }
         }
         free(bloque_path);
@@ -180,33 +237,56 @@ bool manejar_storage_write(const char* archivo, const char* tag, int direccion_b
 
     if (success) {
         log_debug(logger, "[MANEJAR STORAGE WRITE] Escritura exitosa en %s:%s bloque %d", archivo, tag, block_index);
+        free(buffer_bloque);
+        liberar_tag_metadata(metadata);
+        return STORAGE_SUCCESS;
     } else {
-        log_error(logger, "[MANEJAR STORAGE WRITE] Error al escribir en %s:%s bloque %d", archivo, tag, block_index);
+        storage_log_error(logger, STORAGE_ERROR_FILESYSTEM_ERROR,
+                        string_from_format("Error al escribir en %s:%s bloque %d", archivo, tag, block_index));
+        free(buffer_bloque);
+        liberar_tag_metadata(metadata);
+        return STORAGE_ERROR_FILESYSTEM_ERROR;
     }
-
-    free(buffer_bloque);
-    return success;
 }
 
-char* manejar_storage_read(const char* archivo, const char* tag, int direccion_base, int tamaño) {
-    if (!archivo || !tag) {
-        log_error(logger, "[MANEJAR STORAGE READ] Parámetros inválidos");
-        return NULL;
+storage_error_t manejar_storage_read(const char* archivo, const char* tag, int direccion_base, int tamaño, char** datos_output) {
+    if (!archivo || !tag || !datos_output) {
+        storage_log_error(logger, STORAGE_ERROR_PARAMETROS_INVALIDOS, "parámetros nulos en READ");
+        return STORAGE_ERROR_PARAMETROS_INVALIDOS;
     }
+
+    *datos_output = NULL;
 
     log_debug(logger, "[MANEJAR STORAGE READ] Leyendo %s:%s base:%d tamaño:%d", archivo, tag, direccion_base, tamaño);
 
     // Verificar que el archivo:tag existe
     if (!existe_tag(archivo, tag)) {
-        log_error(logger, "[MANEJAR STORAGE READ] El archivo:tag %s:%s no existe", archivo, tag);
-        return NULL;
+        storage_log_error(logger, STORAGE_ERROR_FILE_TAG_INEXISTENTE,
+                        string_from_format("El archivo:tag %s:%s no existe", archivo, tag));
+        return STORAGE_ERROR_FILE_TAG_INEXISTENTE;
     }
 
     // Obtener información del superblock
     extern superblock_t* fs_superblock;
     if (!fs_superblock) {
-        log_error(logger, "[MANEJAR STORAGE READ] Superblock no inicializado");
-        return NULL;
+        storage_log_error(logger, STORAGE_ERROR_FILESYSTEM_ERROR, "Superblock no inicializado");
+        return STORAGE_ERROR_FILESYSTEM_ERROR;
+    }
+
+    // Verificar límites del archivo
+    tag_metadata_t* metadata = NULL;
+    if (!cargar_tag_metadata(archivo, tag, &metadata)) {
+        storage_log_error(logger, STORAGE_ERROR_FILESYSTEM_ERROR,
+                        string_from_format("Error al cargar metadata de %s:%s", archivo, tag));
+        return STORAGE_ERROR_FILESYSTEM_ERROR;
+    }
+
+    if (direccion_base < 0 || tamaño <= 0 || direccion_base + tamaño > metadata->tamaño) {
+        storage_log_error(logger, STORAGE_ERROR_LECTURA_FUERA_LIMITE,
+                        string_from_format("Lectura fuera de límites en %s:%s (base:%d, tamaño:%d, tamaño_archivo:%d)",
+                                         archivo, tag, direccion_base, tamaño, metadata->tamaño));
+        liberar_tag_metadata(metadata);
+        return STORAGE_ERROR_LECTURA_FUERA_LIMITE;
     }
 
     int block_size = fs_superblock->block_size;
@@ -220,16 +300,18 @@ char* manejar_storage_read(const char* archivo, const char* tag, int direccion_b
     // Crear buffer para almacenar todos los datos leídos
     char* buffer_resultado = malloc(tamaño + 1);  // +1 para null terminator
     if (!buffer_resultado) {
-        log_error(logger, "[MANEJAR STORAGE READ] Error al asignar memoria para resultado");
-        return NULL;
+        storage_log_error(logger, STORAGE_ERROR_MEMORIA_INSUFICIENTE, "Error al asignar memoria para resultado READ");
+        liberar_tag_metadata(metadata);
+        return STORAGE_ERROR_MEMORIA_INSUFICIENTE;
     }
 
     // Buffer temporal para leer bloques individuales
     char* buffer_bloque = malloc(block_size);
     if (!buffer_bloque) {
-        log_error(logger, "[MANEJAR STORAGE READ] Error al asignar memoria para buffer de bloque");
+        storage_log_error(logger, STORAGE_ERROR_MEMORIA_INSUFICIENTE, "Error al asignar memoria para buffer de bloque");
         free(buffer_resultado);
-        return NULL;
+        liberar_tag_metadata(metadata);
+        return STORAGE_ERROR_MEMORIA_INSUFICIENTE;
     }
 
     int bytes_leidos = 0;
@@ -262,65 +344,72 @@ char* manejar_storage_read(const char* archivo, const char* tag, int direccion_b
     }
 
     free(buffer_bloque);
+    liberar_tag_metadata(metadata);
 
     if (lectura_exitosa) {
         buffer_resultado[bytes_leidos] = '\0';  // Null terminator
         log_debug(logger, "[MANEJAR STORAGE READ] Lectura exitosa: %d bytes leídos", bytes_leidos);
-        return buffer_resultado;
+        *datos_output = buffer_resultado;
+        return STORAGE_SUCCESS;
     } else {
         free(buffer_resultado);
-        return NULL;
+        storage_log_error(logger, STORAGE_ERROR_FILESYSTEM_ERROR, "Error durante la lectura de bloques");
+        return STORAGE_ERROR_FILESYSTEM_ERROR;
     }
 }
 
-bool manejar_storage_commit(const char* archivo, const char* tag) {
+storage_error_t manejar_storage_commit(const char* archivo, const char* tag) {
     if (!archivo || !tag) {
-        log_error(logger, "[MANEJAR STORAGE COMMIT] Parámetros inválidos");
-        return false;
+        storage_log_error(logger, STORAGE_ERROR_PARAMETROS_INVALIDOS, "parámetros nulos en COMMIT");
+        return STORAGE_ERROR_PARAMETROS_INVALIDOS;
     }
 
     log_debug(logger, "[MANEJAR STORAGE COMMIT] Confirmando %s:%s", archivo, tag);
 
     // Verificar que el tag existe
     if (!existe_tag(archivo, tag)) {
-        log_error(logger, "[MANEJAR STORAGE COMMIT] Tag %s:%s no existe", archivo, tag);
-        return false;
+        storage_log_error(logger, STORAGE_ERROR_FILE_TAG_INEXISTENTE,
+                        string_from_format("Tag %s:%s no existe", archivo, tag));
+        return STORAGE_ERROR_FILE_TAG_INEXISTENTE;
     }
 
     bool success = commit_tag(archivo, tag);
 
     if (success) {
         log_debug(logger, "[MANEJAR STORAGE COMMIT] %s:%s confirmado exitosamente", archivo, tag);
+        return STORAGE_SUCCESS;
     } else {
-        log_error(logger, "[MANEJAR STORAGE COMMIT] Error al confirmar %s:%s", archivo, tag);
+        storage_log_error(logger, STORAGE_ERROR_FILESYSTEM_ERROR,
+                        string_from_format("Error al confirmar %s:%s", archivo, tag));
+        return STORAGE_ERROR_FILESYSTEM_ERROR;
     }
-
-    return success;
 }
 
-bool manejar_storage_delete(const char* archivo, const char* tag) {
+storage_error_t manejar_storage_delete(const char* archivo, const char* tag) {
     if (!archivo || !tag) {
-        log_error(logger, "[MANEJAR STORAGE DELETE] Parámetros inválidos");
-        return false;
+        storage_log_error(logger, STORAGE_ERROR_PARAMETROS_INVALIDOS, "archivo o tag nulos en DELETE");
+        return STORAGE_ERROR_PARAMETROS_INVALIDOS;
     }
 
     log_debug(logger, "[MANEJAR STORAGE DELETE] Eliminando %s:%s", archivo, tag);
 
     // Verificar que el tag existe
     if (!existe_tag(archivo, tag)) {
-        log_error(logger, "[MANEJAR STORAGE DELETE] Tag %s:%s no existe", archivo, tag);
-        return false;
+        storage_log_error(logger, STORAGE_ERROR_FILE_TAG_INEXISTENTE,
+                        string_from_format("Tag %s:%s no existe", archivo, tag));
+        return STORAGE_ERROR_FILE_TAG_INEXISTENTE;
     }
 
     bool success = eliminar_tag(archivo, tag);
 
     if (success) {
         log_debug(logger, "[MANEJAR STORAGE DELETE] %s:%s eliminado exitosamente", archivo, tag);
+        return STORAGE_SUCCESS;
     } else {
-        log_error(logger, "[MANEJAR STORAGE DELETE] Error al eliminar %s:%s", archivo, tag);
+        storage_log_error(logger, STORAGE_ERROR_FILESYSTEM_ERROR,
+                        string_from_format("Error al eliminar %s:%s", archivo, tag));
+        return STORAGE_ERROR_FILESYSTEM_ERROR;
     }
-
-    return success;
 }
 
 void iniciarConexiones()
@@ -376,13 +465,19 @@ void procesar_conexion(void *void_args)
             usleep(storage_config->retardo_operacion * 1000); // retardo_operacion está en ms
 
             // Ejecutar la operación
-            bool success = manejar_storage_create(create_request.archivo, create_request.tag);
+            storage_error_t create_error = manejar_storage_create(create_request.archivo, create_request.tag);
 
             // Preparar respuesta
-            OP_CODES response_code = success ? OK : ERROR_OP;
-            t_packet* response = create_packet(response_code, 0, NULL, NULL);
-            send_packet(cliente_socket, response);
-            destroy_packet(response);
+            if (create_error == STORAGE_SUCCESS) {
+                t_packet* response = create_packet(OK, 0, NULL, NULL);
+                send_packet(cliente_socket, response);
+                destroy_packet(response);
+            } else {
+                // Error en la creación - enviar error específico al Worker
+                storage_send_error_response(cliente_socket, create_error);
+                log_warning(logger, "[STORAGE CREATE] Query finalizada con error %d para %s:%s",
+                          create_error, create_request.archivo, create_request.tag);
+            }
 
             // Liberar memoria de la deserialización
             if (create_request.archivo) free(create_request.archivo);
@@ -425,13 +520,20 @@ void procesar_conexion(void *void_args)
             deserialize_storage_write(packet->payload, packet->payload_size, &write_request);
 
             // Ejecutar la operación
-            bool success = manejar_storage_write(write_request.archivo, write_request.tag,
-                                               write_request.direccion_base, write_request.datos);
+            storage_error_t write_error = manejar_storage_write(write_request.archivo, write_request.tag,
+                                                              write_request.direccion_base, write_request.datos);
 
             // Enviar respuesta
-            t_packet* response = create_packet(success ? OK : ERROR_OP, 0, NULL, NULL);
-            send_packet(cliente_socket, response);
-            destroy_packet(response);
+            if (write_error == STORAGE_SUCCESS) {
+                t_packet* response = create_packet(OK, 0, NULL, NULL);
+                send_packet(cliente_socket, response);
+                destroy_packet(response);
+            } else {
+                // Error en la escritura - enviar error específico al Worker
+                storage_send_error_response(cliente_socket, write_error);
+                log_warning(logger, "[STORAGE WRITE] Query finalizada con error %d para %s:%s",
+                          write_error, write_request.archivo, write_request.tag);
+            }
 
             // Liberar memoria
             if (write_request.archivo) free(write_request.archivo);
@@ -449,20 +551,21 @@ void procesar_conexion(void *void_args)
             deserialize_storage_read(packet->payload, packet->payload_size, &read_request);
 
             // Ejecutar la operación de lectura con archivo y tag separados
-            char* datos_leidos = manejar_storage_read(read_request.archivo, read_request.tag, read_request.direccion_base, read_request.tamaño);
+            char* datos_leidos = NULL;
+            storage_error_t read_error = manejar_storage_read(read_request.archivo, read_request.tag, read_request.direccion_base, read_request.tamaño, &datos_leidos);
 
             // Enviar respuesta
-            if (datos_leidos) {
+            if (read_error == STORAGE_SUCCESS && datos_leidos) {
                 size_t data_len = strlen(datos_leidos);
                 t_packet* response = create_packet(OK, data_len, datos_leidos, NULL);
                 send_packet(cliente_socket, response);
                 destroy_packet(response);
                 free(datos_leidos);
             } else {
-                // Error en la lectura
-                t_packet* response = create_packet(ERROR_OP, 0, NULL, NULL);
-                send_packet(cliente_socket, response);
-                destroy_packet(response);
+                // Error en la lectura - enviar error específico al Worker
+                storage_send_error_response(cliente_socket, read_error);
+                log_warning(logger, "[STORAGE READ] Query finalizada con error %d para %s:%s",
+                          read_error, read_request.archivo, read_request.tag);
             }
 
             // Liberar memoria
@@ -548,13 +651,19 @@ void procesar_conexion(void *void_args)
             usleep(storage_config->retardo_operacion * 1000);
 
             // Ejecutar la operación
-            bool success = manejar_storage_delete(delete_request.archivo, delete_request.tag);
+            storage_error_t delete_error = manejar_storage_delete(delete_request.archivo, delete_request.tag);
 
             // Preparar respuesta
-            OP_CODES response_code = success ? OK : ERROR_OP;
-            t_packet* response = create_packet(response_code, 0, NULL, NULL);
-            send_packet(cliente_socket, response);
-            destroy_packet(response);
+            if (delete_error == STORAGE_SUCCESS) {
+                t_packet* response = create_packet(OK, 0, NULL, NULL);
+                send_packet(cliente_socket, response);
+                destroy_packet(response);
+            } else {
+                // Error en la eliminación - enviar error específico al Worker
+                storage_send_error_response(cliente_socket, delete_error);
+                log_warning(logger, "[STORAGE DELETE] Query finalizada con error %d para %s:%s",
+                          delete_error, delete_request.archivo, delete_request.tag);
+            }
 
             // Liberar memoria de la deserialización
             if (delete_request.archivo) free(delete_request.archivo);
