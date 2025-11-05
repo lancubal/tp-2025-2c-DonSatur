@@ -8,8 +8,12 @@ typedef struct
 
 int storageSocket = -1;
 
+// Variables globales para manejo de Workers
+int workers_conectados = 0;
+pthread_mutex_t workers_mutex = PTHREAD_MUTEX_INITIALIZER;
+
 // Función para manejar la creación de archivos
-storage_error_t manejar_storage_create(const char* archivo, const char* tag) {
+storage_error_t manejar_storage_create(int query_id, const char* archivo, const char* tag) {
     if (!archivo || !tag) {
         storage_log_error(logger, STORAGE_ERROR_PARAMETROS_INVALIDOS, "archivo o tag nulos en CREATE");
         return STORAGE_ERROR_PARAMETROS_INVALIDOS;
@@ -54,12 +58,15 @@ storage_error_t manejar_storage_create(const char* archivo, const char* tag) {
 
     liberar_tag_metadata(metadata);
 
+    // Log obligatorio de File Creado
+    log_info(logger, "##%d - File Creado %s:%s", query_id, archivo, tag);
+
     log_debug(logger, "[MANEJAR STORAGE CREATE] %s:%s creado exitosamente", archivo, tag);
     return STORAGE_SUCCESS;
 }
 
 // Función para manejar el truncado de archivos
-storage_error_t manejar_storage_truncate(const char* archivo, const char* tag, int tamaño) {
+storage_error_t manejar_storage_truncate(int query_id, const char* archivo, const char* tag, int tamaño) {
     if (!archivo || !tag || tamaño < 0) {
         storage_log_error(logger, STORAGE_ERROR_PARAMETROS_INVALIDOS, "parámetros inválidos en TRUNCATE");
         return STORAGE_ERROR_PARAMETROS_INVALIDOS;
@@ -98,12 +105,15 @@ storage_error_t manejar_storage_truncate(const char* archivo, const char* tag, i
         return STORAGE_ERROR_FILESYSTEM_ERROR;
     }
 
+    // Log obligatorio de File Truncado
+    log_info(logger, "##%d - File truncado %s:%s - Tamaño: %d", query_id, archivo, tag, tamaño);
+
     log_debug(logger, "[MANEJAR STORAGE TRUNCATE] %s:%s truncado exitosamente a %d bytes", archivo, tag, tamaño);
     return STORAGE_SUCCESS;
 }
 
 // Manejar operación STORAGE_TAG: copiar tag origen -> tag destino
-storage_error_t manejar_storage_tag(const char* archivo_origen, const char* tag_origen, const char* archivo_destino, const char* tag_destino) {
+storage_error_t manejar_storage_tag(int query_id, const char* archivo_origen, const char* tag_origen, const char* archivo_destino, const char* tag_destino) {
     if (!archivo_origen || !tag_origen || !archivo_destino || !tag_destino) {
         storage_log_error(logger, STORAGE_ERROR_PARAMETROS_INVALIDOS, "parámetros nulos en TAG");
         return STORAGE_ERROR_PARAMETROS_INVALIDOS;
@@ -128,6 +138,9 @@ storage_error_t manejar_storage_tag(const char* archivo_origen, const char* tag_
     bool success = copiar_tag(archivo_origen, tag_origen, archivo_destino, tag_destino);
 
     if (success) {
+        // Log obligatorio de Tag creado
+        log_info(logger, "##%d - Tag Creado %s:%s", query_id, archivo_destino, tag_destino);
+
         log_debug(logger, "[MANEJAR STORAGE TAG] Copiado exitosamente %s:%s -> %s:%s", archivo_origen, tag_origen, archivo_destino, tag_destino);
         return STORAGE_SUCCESS;
     } else {
@@ -137,7 +150,7 @@ storage_error_t manejar_storage_tag(const char* archivo_origen, const char* tag_
     }
 }
 
-storage_error_t manejar_storage_write(const char* archivo, const char* tag, int direccion_base, const char* datos) {
+storage_error_t manejar_storage_write(int query_id, const char* archivo, const char* tag, int direccion_base, const char* datos) {
     if (!archivo || !tag || !datos) {
         storage_log_error(logger, STORAGE_ERROR_PARAMETROS_INVALIDOS, "parámetros nulos en WRITE");
         return STORAGE_ERROR_PARAMETROS_INVALIDOS;
@@ -233,7 +246,7 @@ storage_error_t manejar_storage_write(const char* archivo, const char* tag, int 
     memcpy(buffer_bloque + offset_en_bloque, datos, datos_len);
 
     // Escribir el bloque completo
-    bool success = escribir_bloque_logico(archivo, tag, block_index, buffer_bloque, block_size);
+    bool success = escribir_bloque_logico(query_id, archivo, tag, block_index, buffer_bloque, block_size);
 
     if (success) {
         log_debug(logger, "[MANEJAR STORAGE WRITE] Escritura exitosa en %s:%s bloque %d", archivo, tag, block_index);
@@ -249,7 +262,7 @@ storage_error_t manejar_storage_write(const char* archivo, const char* tag, int 
     }
 }
 
-storage_error_t manejar_storage_read(const char* archivo, const char* tag, int direccion_base, int tamaño, char** datos_output) {
+storage_error_t manejar_storage_read(int query_id, const char* archivo, const char* tag, int direccion_base, int tamaño, char** datos_output) {
     if (!archivo || !tag || !datos_output) {
         storage_log_error(logger, STORAGE_ERROR_PARAMETROS_INVALIDOS, "parámetros nulos en READ");
         return STORAGE_ERROR_PARAMETROS_INVALIDOS;
@@ -322,7 +335,7 @@ storage_error_t manejar_storage_read(const char* archivo, const char* tag, int d
         int bloque_actual = bloque_inicial + i;
 
         // Leer el bloque completo
-        if (leer_bloque_logico(archivo, tag, bloque_actual, buffer_bloque, block_size)) {
+        if (leer_bloque_logico(query_id, archivo, tag, bloque_actual, buffer_bloque, block_size)) {
             // Determinar cuántos bytes copiar de este bloque
             int offset_en_bloque = (i == 0) ? offset_inicial : 0;
             int bytes_a_copiar = block_size - offset_en_bloque;
@@ -358,7 +371,7 @@ storage_error_t manejar_storage_read(const char* archivo, const char* tag, int d
     }
 }
 
-storage_error_t manejar_storage_commit(const char* archivo, const char* tag) {
+storage_error_t manejar_storage_commit(int query_id, const char* archivo, const char* tag) {
     if (!archivo || !tag) {
         storage_log_error(logger, STORAGE_ERROR_PARAMETROS_INVALIDOS, "parámetros nulos en COMMIT");
         return STORAGE_ERROR_PARAMETROS_INVALIDOS;
@@ -376,6 +389,9 @@ storage_error_t manejar_storage_commit(const char* archivo, const char* tag) {
     bool success = commit_tag(archivo, tag);
 
     if (success) {
+        // Log obligatorio de Commit de Tag
+        log_info(logger, "##%d - Tag Commiteado %s:%s", query_id, archivo, tag);
+
         log_debug(logger, "[MANEJAR STORAGE COMMIT] %s:%s confirmado exitosamente", archivo, tag);
         return STORAGE_SUCCESS;
     } else {
@@ -385,7 +401,7 @@ storage_error_t manejar_storage_commit(const char* archivo, const char* tag) {
     }
 }
 
-storage_error_t manejar_storage_delete(const char* archivo, const char* tag) {
+storage_error_t manejar_storage_delete(int query_id, const char* archivo, const char* tag) {
     if (!archivo || !tag) {
         storage_log_error(logger, STORAGE_ERROR_PARAMETROS_INVALIDOS, "archivo o tag nulos en DELETE");
         return STORAGE_ERROR_PARAMETROS_INVALIDOS;
@@ -403,6 +419,9 @@ storage_error_t manejar_storage_delete(const char* archivo, const char* tag) {
     bool success = eliminar_tag(archivo, tag);
 
     if (success) {
+        // Log obligatorio de Tag Eliminado
+        log_info(logger, "##%d - Tag Eliminado %s:%s", query_id, archivo, tag);
+
         log_debug(logger, "[MANEJAR STORAGE DELETE] %s:%s eliminado exitosamente", archivo, tag);
         return STORAGE_SUCCESS;
     } else {
@@ -464,8 +483,8 @@ void procesar_conexion(void *void_args)
             // Aplicar retardo de operación configurado
             usleep(storage_config->retardo_operacion * 1000); // retardo_operacion está en ms
 
-            // Ejecutar la operación
-            storage_error_t create_error = manejar_storage_create(create_request.archivo, create_request.tag);
+            // Ejecutar la operación con logs obligatorios
+            storage_error_t create_error = manejar_storage_create(create_request.query_id, create_request.archivo, create_request.tag);
 
             // Preparar respuesta
             if (create_error == STORAGE_SUCCESS) {
@@ -497,13 +516,18 @@ void procesar_conexion(void *void_args)
             usleep(storage_config->retardo_operacion * 1000); // retardo_operacion está en ms
 
             // Ejecutar la operación
-            bool success = manejar_storage_truncate(truncate_request.archivo, truncate_request.tag, truncate_request.tamaño);
+            storage_error_t truncate_error = manejar_storage_truncate(truncate_request.query_id, truncate_request.archivo, truncate_request.tag, truncate_request.tamaño);
 
             // Preparar respuesta
-            OP_CODES response_code = success ? OK : ERROR_OP;
-            t_packet* response = create_packet(response_code, 0, NULL, NULL);
-            send_packet(cliente_socket, response);
-            destroy_packet(response);
+            if (truncate_error == STORAGE_SUCCESS) {
+                t_packet* response = create_packet(OK, 0, NULL, NULL);
+                send_packet(cliente_socket, response);
+                destroy_packet(response);
+            } else {
+                log_warning(logger, "[STORAGE TRUNCATE] Query finalizada con error %d para %s:%s",
+                          truncate_error, truncate_request.archivo, truncate_request.tag);
+                storage_send_error_response(cliente_socket, truncate_error);
+            }
 
             // Liberar memoria de la deserialización
             if (truncate_request.archivo) free(truncate_request.archivo);
@@ -520,7 +544,7 @@ void procesar_conexion(void *void_args)
             deserialize_storage_write(packet->payload, packet->payload_size, &write_request);
 
             // Ejecutar la operación
-            storage_error_t write_error = manejar_storage_write(write_request.archivo, write_request.tag,
+            storage_error_t write_error = manejar_storage_write(write_request.query_id, write_request.archivo, write_request.tag,
                                                               write_request.direccion_base, write_request.datos);
 
             // Enviar respuesta
@@ -552,7 +576,7 @@ void procesar_conexion(void *void_args)
 
             // Ejecutar la operación de lectura con archivo y tag separados
             char* datos_leidos = NULL;
-            storage_error_t read_error = manejar_storage_read(read_request.archivo, read_request.tag, read_request.direccion_base, read_request.tamaño, &datos_leidos);
+            storage_error_t read_error = manejar_storage_read(read_request.query_id, read_request.archivo, read_request.tag, read_request.direccion_base, read_request.tamaño, &datos_leidos);
 
             // Enviar respuesta
             if (read_error == STORAGE_SUCCESS && datos_leidos) {
@@ -586,13 +610,19 @@ void procesar_conexion(void *void_args)
             usleep(storage_config->retardo_operacion * 1000);
 
             // Ejecutar la operación
-            bool success = manejar_storage_tag(tag_request.archivo_origen, tag_request.tag_origen, tag_request.archivo_destino, tag_request.tag_destino);
+            storage_error_t tag_error = manejar_storage_tag(tag_request.query_id, tag_request.archivo_origen, tag_request.tag_origen, tag_request.archivo_destino, tag_request.tag_destino);
 
             // Preparar respuesta
-            OP_CODES response_code = success ? OK : ERROR_OP;
-            t_packet* response = create_packet(response_code, 0, NULL, NULL);
-            send_packet(cliente_socket, response);
-            destroy_packet(response);
+            if (tag_error == STORAGE_SUCCESS) {
+                t_packet* response = create_packet(OK, 0, NULL, NULL);
+                send_packet(cliente_socket, response);
+                destroy_packet(response);
+            } else {
+                log_warning(logger, "[STORAGE TAG] Query finalizada con error %d para %s:%s -> %s:%s",
+                          tag_error, tag_request.archivo_origen, tag_request.tag_origen,
+                          tag_request.archivo_destino, tag_request.tag_destino);
+                storage_send_error_response(cliente_socket, tag_error);
+            }
 
             // Liberar memoria de la deserialización
             if (tag_request.archivo_origen) free(tag_request.archivo_origen);
@@ -614,13 +644,18 @@ void procesar_conexion(void *void_args)
             usleep(storage_config->retardo_operacion * 1000);
 
             // Ejecutar la operación
-            bool success = manejar_storage_commit(commit_request.archivo, commit_request.tag);
+            storage_error_t commit_error = manejar_storage_commit(commit_request.query_id, commit_request.archivo, commit_request.tag);
 
             // Preparar respuesta
-            OP_CODES response_code = success ? OK : ERROR_OP;
-            t_packet* response = create_packet(response_code, 0, NULL, NULL);
-            send_packet(cliente_socket, response);
-            destroy_packet(response);
+            if (commit_error == STORAGE_SUCCESS) {
+                t_packet* response = create_packet(OK, 0, NULL, NULL);
+                send_packet(cliente_socket, response);
+                destroy_packet(response);
+            } else {
+                log_warning(logger, "[STORAGE COMMIT] Query finalizada con error %d para %s:%s",
+                          commit_error, commit_request.archivo, commit_request.tag);
+                storage_send_error_response(cliente_socket, commit_error);
+            }
 
             // Liberar memoria de la deserialización
             if (commit_request.archivo) free(commit_request.archivo);
@@ -651,7 +686,7 @@ void procesar_conexion(void *void_args)
             usleep(storage_config->retardo_operacion * 1000);
 
             // Ejecutar la operación
-            storage_error_t delete_error = manejar_storage_delete(delete_request.archivo, delete_request.tag);
+            storage_error_t delete_error = manejar_storage_delete(delete_request.query_id, delete_request.archivo, delete_request.tag);
 
             // Preparar respuesta
             if (delete_error == STORAGE_SUCCESS) {
@@ -712,6 +747,25 @@ int server_escuchar(char *server_name)
         return 1;
     }
     return 0;
+}
+
+// Funciones para manejo de Workers
+void worker_conectado(int worker_id) {
+    pthread_mutex_lock(&workers_mutex);
+    workers_conectados++;
+    int cantidad = workers_conectados;
+    pthread_mutex_unlock(&workers_mutex);
+
+    log_info(logger, "##Se conecta el Worker %d - Cantidad de Workers: %d", worker_id, cantidad);
+}
+
+void worker_desconectado(int worker_id) {
+    pthread_mutex_lock(&workers_mutex);
+    workers_conectados--;
+    int cantidad = workers_conectados;
+    pthread_mutex_unlock(&workers_mutex);
+
+    log_info(logger, "##Se desconecta el Worker %d - Cantidad de Workers: %d", worker_id, cantidad);
 }
 
 /**

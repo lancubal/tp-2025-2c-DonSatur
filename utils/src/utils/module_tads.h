@@ -24,17 +24,20 @@ typedef struct {
 
 // Estructuras para operaciones de Storage
 typedef struct {
+    int query_id;
     char* archivo;
     char* tag;
 } t_storage_create;
 
 typedef struct {
+    int query_id;
     char* archivo;
     char* tag;
     int tamaño;
 } t_storage_truncate;
 
 typedef struct {
+    int query_id;
     char* archivo;
     char* tag;
     int direccion_base;
@@ -42,6 +45,7 @@ typedef struct {
 } t_storage_read;
 
 typedef struct {
+    int query_id;
     char* archivo;
     char* tag;
     int direccion_base;
@@ -49,6 +53,7 @@ typedef struct {
 } t_storage_write;
 
 typedef struct {
+    int query_id;
     char* archivo_origen;
     char* tag_origen;
     char* archivo_destino;
@@ -56,6 +61,7 @@ typedef struct {
 } t_storage_tag;
 
 typedef struct {
+    int query_id;
     char* archivo;
     char* tag;
 } t_storage_file_op; // Para COMMIT, FLUSH, DELETE

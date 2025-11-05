@@ -24,13 +24,21 @@ int server_escuchar(char* server_name);
 void procesar_conexion(void* void_args);
 void fin_conexion();
 
+// Variables globales para manejo de Workers
+extern int workers_conectados;
+extern pthread_mutex_t workers_mutex;
+
+// Funciones para manejo de Workers
+void worker_conectado(int worker_id);
+void worker_desconectado(int worker_id);
+
 // Funciones para manejar operaciones Storage con manejo de errores
-storage_error_t manejar_storage_create(const char* archivo, const char* tag);
-storage_error_t manejar_storage_truncate(const char* archivo, const char* tag, int tamaño);
-storage_error_t manejar_storage_write(const char* archivo, const char* tag, int direccion_base, const char* datos);
-storage_error_t manejar_storage_read(const char* archivo, const char* tag, int direccion_base, int tamaño, char** datos_output);
-storage_error_t manejar_storage_tag(const char* archivo_origen, const char* tag_origen, const char* archivo_destino, const char* tag_destino);
-storage_error_t manejar_storage_commit(const char* archivo, const char* tag);
-storage_error_t manejar_storage_delete(const char* archivo, const char* tag);
+storage_error_t manejar_storage_create(int query_id, const char* archivo, const char* tag);
+storage_error_t manejar_storage_truncate(int query_id, const char* archivo, const char* tag, int tamaño);
+storage_error_t manejar_storage_write(int query_id, const char* archivo, const char* tag, int direccion_base, const char* datos);
+storage_error_t manejar_storage_read(int query_id, const char* archivo, const char* tag, int direccion_base, int tamaño, char** datos_output);
+storage_error_t manejar_storage_tag(int query_id, const char* archivo_origen, const char* tag_origen, const char* archivo_destino, const char* tag_destino);
+storage_error_t manejar_storage_commit(int query_id, const char* archivo, const char* tag);
+storage_error_t manejar_storage_delete(int query_id, const char* archivo, const char* tag);
 
 #endif // STORAGE_CONEXION_H

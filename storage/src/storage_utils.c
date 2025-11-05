@@ -238,7 +238,7 @@ void inicializar_estructuras_fs() {
     }
 
     // Marcar bloque 0 como ocupado
-    marcar_bloque_ocupado(0);
+    marcar_bloque_ocupado(0, 0);
 
     // Calcular y agregar hash del bloque 0
     char* hash_bloque_0 = calcular_hash_md5(block_content, fs_superblock->block_size);

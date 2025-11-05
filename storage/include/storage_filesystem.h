@@ -64,8 +64,8 @@ bitmap_t* crear_bitmap(int total_blocks);
 void liberar_bitmap(bitmap_t* bitmap);
 bool cargar_bitmap_desde_archivo(const char* path);
 bool guardar_bitmap_en_archivo(const char* path);
-bool marcar_bloque_ocupado(int block_number);
-bool marcar_bloque_libre(int block_number);
+bool marcar_bloque_ocupado(int query_id, int block_number);
+bool marcar_bloque_libre(int query_id, int block_number);
 bool esta_bloque_ocupado(int block_number);
 int buscar_bloque_libre();
 
@@ -81,7 +81,7 @@ void eliminar_hash_entry(int block_number);
 
 // Funciones auxiliares para manejo de bloques con hash MD5
 char* calcular_hash_md5(const void* data, size_t size);
-int buscar_o_crear_bloque_por_contenido(const void* data, size_t size);
+int buscar_o_crear_bloque_por_contenido(int query_id, const void* data, size_t size);
 bool verificar_integridad_bloque(int block_number, const void* data, size_t size);
 
 // Funciones para manejo de bloques físicos (archivos)
@@ -120,12 +120,12 @@ char* tag_estado_to_string(tag_estado_t estado);
 tag_estado_t string_to_tag_estado(const char* estado_str);
 
 // Funciones para manejo de bloques lógicos (hard links)
-bool crear_hard_link_bloque(const char* filename, const char* tagname, int block_index, int physical_block);
-bool eliminar_hard_link_bloque(const char* filename, const char* tagname, int block_index);
+bool crear_hard_link_bloque(int query_id, const char* filename, const char* tagname, int block_index, int physical_block);
+bool eliminar_hard_link_bloque(int query_id, const char* filename, const char* tagname, int block_index);
 bool agregar_bloque_a_tag(const char* filename, const char* tagname, int physical_block);
 
-bool escribir_bloque_logico(const char* filename, const char* tagname, int block_index, const void* data, size_t size);
-bool leer_bloque_logico(const char* filename, const char* tagname, int block_index, void* buffer, size_t buffer_size);
+bool escribir_bloque_logico(int query_id, const char* filename, const char* tagname, int block_index, const void* data, size_t size);
+bool leer_bloque_logico(int query_id, const char* filename, const char* tagname, int block_index, void* buffer, size_t buffer_size);
 
 // Funciones para truncate
 bool truncar_archivo(const char* filename, const char* tagname, int nuevo_tamaño);

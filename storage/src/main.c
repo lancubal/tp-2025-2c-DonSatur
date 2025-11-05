@@ -2,6 +2,7 @@
 #include "storage_conexion.h"
 #include "storage_utils.h"
 #include "storage_filesystem.h"
+#include "storage_errors.h"
 #include <utils/config.h>
 #include <utils/logger.h>
 #include <pthread.h>
@@ -13,6 +14,7 @@
 t_log *logger = NULL;
 storage_config_t *storage_config = NULL;
 
+// PARA QUE FUNCIONE EL MODULO STORAGE TIENE QUE EXISTIR EL DIRECTORIO DE MONTAJE Y EL ARCHIVO superblock.config
 int main(int argc, char* argv[])
 {
     // Verificar parámetros
@@ -34,22 +36,24 @@ int main(int argc, char* argv[])
 
     // Inicializar o cargar estructuras del FS según fresh_start
     if (storage_config->fresh_start) {
-        log_info(logger, "Inicializando File System (FRESH_START)");
+        log_debug(logger, "Inicializando File System (FRESH_START)");
         inicializar_estructuras_fs();
     } else {
-        log_info(logger, "Cargando estructuras existentes del File System");
+        log_debug(logger, "Cargando estructuras existentes del File System");
         cargar_estructuras_fs();
     }
 
-    iniciarConexiones();
+    log_debug(logger, "Estructuras FS inicializadas correctamente");
 
+    // Iniciar servidor y aceptar conexiones
+    iniciarConexiones();
     while(server_escuchar("Servidor Storage"));
 
     log_debug(logger, "Finalizando módulo storage");
-    
+
     // Liberar estructuras del FS
     liberar_estructuras_fs();
-    
+
     fin_conexion();
 
 }

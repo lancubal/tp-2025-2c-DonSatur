@@ -183,7 +183,7 @@ bool guardar_bitmap_en_archivo(const char* path) {
     return written == fs_bitmap->file_size;
 }
 
-bool marcar_bloque_ocupado(int block_number) {
+bool marcar_bloque_ocupado(int query_id, int block_number) {
     if (!fs_bitmap || !fs_bitmap->bitarray || block_number < 0 || block_number >= fs_bitmap->total_blocks) {
         return false;
     }
@@ -195,10 +195,13 @@ bool marcar_bloque_ocupado(int block_number) {
         msync(fs_bitmap->mapped_memory, fs_bitmap->file_size, MS_ASYNC);
     }
 
+    // Log obligatorio
+    log_info(logger, "##%d - Bloque físico reservado: %d", query_id, block_number);
+
     return true;
 }
 
-bool marcar_bloque_libre(int block_number) {
+bool marcar_bloque_libre(int query_id, int block_number) {
     if (!fs_bitmap || !fs_bitmap->bitarray || block_number < 0 || block_number >= fs_bitmap->total_blocks) {
         return false;
     }
@@ -209,6 +212,9 @@ bool marcar_bloque_libre(int block_number) {
     if (fs_bitmap->mapped_memory && fs_bitmap->mapped_memory != MAP_FAILED) {
         msync(fs_bitmap->mapped_memory, fs_bitmap->file_size, MS_ASYNC);
     }
+
+    // Log obligatorio
+    log_info(logger, "##%d - Bloque físico liberado: %d", query_id, block_number);
 
     return true;
 }
@@ -384,7 +390,7 @@ char* calcular_hash_md5(const void* data, size_t size) {
     return crypto_md5((char*)data, size);
 }
 
-int buscar_o_crear_bloque_por_contenido(const void* data, size_t size) {
+int buscar_o_crear_bloque_por_contenido(int query_id, const void* data, size_t size) {
     if (!data || size == 0) {
         log_error(logger, "[BUSCAR O CREAR BLOQUE] Datos inválidos");
         return -1;
@@ -403,6 +409,8 @@ int buscar_o_crear_bloque_por_contenido(const void* data, size_t size) {
     int existing_block = buscar_bloque_por_hash(hash);
     if (existing_block != -1) {
         log_debug(logger, "[BUSCAR O CREAR BLOQUE] Bloque existente encontrado: %d", existing_block);
+        // Log obligatorio de deduplicación
+        log_info(logger, "##%d - Bloque deduplicado - Hash: %s", query_id, hash);
         free(hash);
         return existing_block; // Reutilizar bloque existente (deduplicación)
     }
@@ -425,7 +433,7 @@ int buscar_o_crear_bloque_por_contenido(const void* data, size_t size) {
     }
 
     // Marcar el bloque como ocupado y agregar al índice de hash
-    marcar_bloque_ocupado(new_block);
+    marcar_bloque_ocupado(query_id, new_block);
     agregar_hash_entry(hash, new_block);
 
     log_debug(logger, "[BUSCAR O CREAR BLOQUE] Bloque %d creado exitosamente", new_block);
@@ -590,7 +598,7 @@ bool liberar_bloque_completo(int block_number) {
     if (block_number < 0) return false;
 
     // Marcar bloque como libre en bitmap
-    if (!marcar_bloque_libre(block_number)) {
+    if (!marcar_bloque_libre(-1, block_number)) {
         return false;
     }
 
@@ -788,7 +796,7 @@ bool copiar_tag(const char* archivo_origen, const char* tag_origen, const char* 
         list_add(meta_dest->blocks, new_block_num);
 
         // Crear hard link en destino (logical block index es la posición actual)
-        if (!crear_hard_link_bloque(archivo_destino, tag_destino, i, physical_block)) {
+        if (!crear_hard_link_bloque(-1, archivo_destino, tag_destino, i, physical_block)) {
             log_error(logger, "[COPIAR TAG] Error al crear hard link para bloque lógico %d -> físico %d", i, physical_block);
 
             // Rollback: eliminar los hard links creados hasta ahora
@@ -990,7 +998,7 @@ bool guardar_tag_metadata(const char* filename, const char* tagname, tag_metadat
 
 // ========== FUNCIONES PARA MANEJO DE BLOQUES LÓGICOS (HARD LINKS) ==========
 
-bool crear_hard_link_bloque(const char* filename, const char* tagname, int block_index, int physical_block) {
+bool crear_hard_link_bloque(int query_id, const char* filename, const char* tagname, int block_index, int physical_block) {
     if (!filename || !tagname || block_index < 0 || physical_block < 0) return false;
 
     // Obtener paths
@@ -1013,19 +1021,46 @@ bool crear_hard_link_bloque(const char* filename, const char* tagname, int block
     // Crear hard link usando link()
     bool success = (link(physical_block_path, logical_block_path) == 0);
 
+    if (success) {
+        // Log obligatorio
+        log_info(logger, "##%d - %s:%s Se agregó el hard link del bloque lógico %d al bloque físico %d", query_id, filename, tagname, block_index, physical_block);
+    }
+
     free(physical_block_path);
     free(logical_block_path);
 
     return success;
 }
 
-bool eliminar_hard_link_bloque(const char* filename, const char* tagname, int block_index) {
+bool eliminar_hard_link_bloque(int query_id, const char* filename, const char* tagname, int block_index) {
     if (!filename || !tagname || block_index < 0) return false;
 
     char* logical_block_path = obtener_path_logical_block(filename, tagname, block_index);
     if (!logical_block_path) return false;
 
+    // Obtener el número del bloque físico antes de eliminar el enlace
+    struct stat stat_info;
+    int physical_block = -1;
+    if (stat(logical_block_path, &stat_info) == 0) {
+        // Extraer número de bloque del inode o del nombre del archivo
+        char* path_bloque_fisico = realpath(logical_block_path, NULL);
+        if (path_bloque_fisico) {
+            // Extraer número del final del path (ej: "/path/to/blocks/123" -> 123)
+            char* last_slash = strrchr(path_bloque_fisico, '/');
+            if (last_slash && last_slash[1]) {
+                physical_block = atoi(last_slash + 1);
+            }
+            free(path_bloque_fisico);
+        }
+    }
+
     bool success = (unlink(logical_block_path) == 0);
+
+    if (success && physical_block >= 0) {
+        // Log obligatorio de hard link eliminado
+        log_info(logger, "##%d - %s:%s Se eliminó el hard link del bloque lógico %d al bloque físico %d", query_id, filename, tagname, block_index, physical_block);
+    }
+
     free(logical_block_path);
 
     return success;
@@ -1051,7 +1086,7 @@ bool agregar_bloque_a_tag(const char* filename, const char* tagname, int physica
     int block_index = list_size(metadata->blocks) - 1;
 
     // Crear hard link
-    bool link_success = crear_hard_link_bloque(filename, tagname, block_index, physical_block);
+    bool link_success = crear_hard_link_bloque(-1, filename, tagname, block_index, physical_block);
 
     if (link_success) {
         // Actualizar tamaño si es necesario
@@ -1107,7 +1142,7 @@ bool reducir_tamaño_archivo(const char* filename, const char* tagname, tag_meta
         int physical_block = *physical_block_ptr;
 
         // Eliminar el hard link
-        if (!eliminar_hard_link_bloque(filename, tagname, i)) {
+        if (!eliminar_hard_link_bloque(-1, filename, tagname, i)) {
             log_warning(logger, "[REDUCIR TAMAÑO ARCHIVO] No se pudo eliminar hard link del bloque lógico %d", i);
             continue;
         }
@@ -1117,7 +1152,7 @@ bool reducir_tamaño_archivo(const char* filename, const char* tagname, tag_meta
 
         // Si solo tiene 1 referencia (el archivo físico original), marcar como libre
         if (referencias <= 1) {
-            marcar_bloque_libre(physical_block);
+            marcar_bloque_libre(-1, physical_block);
             log_debug(logger, "[REDUCIR TAMAÑO ARCHIVO] Bloque físico %d marcado como libre (sin más referencias)", physical_block);
         } else {
             log_debug(logger, "[REDUCIR TAMAÑO ARCHIVO] Bloque físico %d mantiene %d referencias", physical_block, referencias);
@@ -1152,7 +1187,7 @@ bool aumentar_tamaño_archivo(const char* filename, const char* tagname, tag_met
         list_add(metadata->blocks, block_num);
 
         // Crear hard link
-        if (!crear_hard_link_bloque(filename, tagname, i, 0)) {
+        if (!crear_hard_link_bloque(-1, filename, tagname, i, 0)) {
             log_error(logger, "[AUMENTAR TAMAÑO ARCHIVO] Error al crear hard link para bloque lógico %d", i);
             // Remover el bloque que acabamos de agregar
             list_remove_and_destroy_element(metadata->blocks, list_size(metadata->blocks) - 1, free);
@@ -1277,9 +1312,9 @@ bool commit_tag(const char* filename, const char* tagname) {
                      physical_block_actual, bloque_existente, contenido_hash);
 
             // Eliminar hard link actual
-            if (eliminar_hard_link_bloque(filename, tagname, i)) {
+            if (eliminar_hard_link_bloque(-1, filename, tagname, i)) {
                 // Crear nuevo hard link al bloque existente
-                if (crear_hard_link_bloque(filename, tagname, i, bloque_existente)) {
+                if (crear_hard_link_bloque(-1, filename, tagname, i, bloque_existente)) {
                     // Actualizar la metadata
                     *physical_block_ptr = bloque_existente;
 
@@ -1287,7 +1322,7 @@ bool commit_tag(const char* filename, const char* tagname) {
                     int referencias = contar_referencias_bloque_fisico(physical_block_actual);
                     if (referencias <= 1) {
                         // Liberar el bloque físico que ya no se usa
-                        marcar_bloque_libre(physical_block_actual);
+                        marcar_bloque_libre(-1, physical_block_actual);
                         eliminar_hash_entry(physical_block_actual);
                         eliminar_bloque_fisico(physical_block_actual);
                         log_debug(logger, "[COMMIT TAG] Bloque físico %d liberado (sin más referencias)", physical_block_actual);
@@ -1295,7 +1330,7 @@ bool commit_tag(const char* filename, const char* tagname) {
                 } else {
                     log_warning(logger, "[COMMIT TAG] Error al crear hard link a bloque existente %d", bloque_existente);
                     // Revertir: volver a crear el hard link original
-                    crear_hard_link_bloque(filename, tagname, i, physical_block_actual);
+                    crear_hard_link_bloque(-1, filename, tagname, i, physical_block_actual);
                 }
             } else {
                 log_warning(logger, "[COMMIT TAG] Error al eliminar hard link del bloque %d", physical_block_actual);
@@ -1346,7 +1381,7 @@ bool commit_tag(const char* filename, const char* tagname) {
  * @param size Tamaño de los datos
  * @return true si la escritura fue exitosa, false en caso contrario
  */
-bool escribir_bloque_logico(const char* filename, const char* tagname, int block_index, const void* data, size_t size) {
+bool escribir_bloque_logico(int query_id, const char* filename, const char* tagname, int block_index, const void* data, size_t size) {
     if (!filename || !tagname || !data || block_index < 0) {
         log_error(logger, "[ESCRIBIR BLOQUE] Parámetros inválidos");
         return false;
@@ -1413,7 +1448,7 @@ bool escribir_bloque_logico(const char* filename, const char* tagname, int block
         }
 
         // Marcar el nuevo bloque como ocupado
-        if (!marcar_bloque_ocupado(nuevo_bloque)) {
+        if (!marcar_bloque_ocupado(query_id, nuevo_bloque)) {
             log_error(logger, "[ESCRIBIR BLOQUE] Error al marcar bloque %d como ocupado", nuevo_bloque);
             liberar_tag_metadata(metadata);
             return false;
@@ -1422,27 +1457,27 @@ bool escribir_bloque_logico(const char* filename, const char* tagname, int block
         // Crear el archivo del nuevo bloque físico
         if (!crear_bloque_fisico(nuevo_bloque)) {
             log_error(logger, "[ESCRIBIR BLOQUE] Error al crear bloque físico %d", nuevo_bloque);
-            marcar_bloque_libre(nuevo_bloque);
+            marcar_bloque_libre(-1, nuevo_bloque);
             liberar_tag_metadata(metadata);
             return false;
         }
 
         // Eliminar el hard link al bloque anterior
-        if (!eliminar_hard_link_bloque(filename, tagname, block_index)) {
+        if (!eliminar_hard_link_bloque(-1, filename, tagname, block_index)) {
             log_error(logger, "[ESCRIBIR BLOQUE] Error al eliminar hard link al bloque anterior");
             eliminar_bloque_fisico(nuevo_bloque);
-            marcar_bloque_libre(nuevo_bloque);
+            marcar_bloque_libre(-1, nuevo_bloque);
             liberar_tag_metadata(metadata);
             return false;
         }
 
         // Crear hard link al nuevo bloque
-        if (!crear_hard_link_bloque(filename, tagname, block_index, nuevo_bloque)) {
+        if (!crear_hard_link_bloque(-1, filename, tagname, block_index, nuevo_bloque)) {
             log_error(logger, "[ESCRIBIR BLOQUE] Error al crear hard link al nuevo bloque %d", nuevo_bloque);
             // Revertir: restaurar hard link anterior
-            crear_hard_link_bloque(filename, tagname, block_index, physical_block_actual);
+            crear_hard_link_bloque(-1, filename, tagname, block_index, physical_block_actual);
             eliminar_bloque_fisico(nuevo_bloque);
-            marcar_bloque_libre(nuevo_bloque);
+            marcar_bloque_libre(-1, nuevo_bloque);
             liberar_tag_metadata(metadata);
             return false;
         }
@@ -1476,6 +1511,9 @@ bool escribir_bloque_logico(const char* filename, const char* tagname, int block
     log_debug(logger, "[ESCRIBIR BLOQUE] Escritura exitosa en %s:%s bloque %d -> bloque físico %d",
              filename, tagname, block_index, bloque_a_escribir);
 
+    // Log obligatorio
+    log_info(logger, "##%d - %s:%s Bloque lógico escrito: %d", query_id, filename, tagname, block_index);
+
     liberar_tag_metadata(metadata);
     return true;
 }
@@ -1489,7 +1527,7 @@ bool escribir_bloque_logico(const char* filename, const char* tagname, int block
  * @param buffer_size Tamaño del buffer
  * @return true si la lectura fue exitosa, false en caso contrario
  */
-bool leer_bloque_logico(const char* filename, const char* tagname, int block_index, void* buffer, size_t buffer_size) {
+bool leer_bloque_logico(int query_id, const char* filename, const char* tagname, int block_index, void* buffer, size_t buffer_size) {
     if (!filename || !tagname || !buffer || block_index < 0) {
         log_error(logger, "[LEER BLOQUE] Parámetros inválidos");
         return false;
@@ -1563,6 +1601,9 @@ bool leer_bloque_logico(const char* filename, const char* tagname, int block_ind
     log_debug(logger, "[LEER BLOQUE] Lectura exitosa de %s:%s bloque %d desde bloque físico %d (%d bytes)",
              filename, tagname, block_index, physical_block, block_size);
 
+    // Log obligatorio
+    log_info(logger, "##%d - %s:%s Bloque lógico leído: %d", query_id, filename, tagname, block_index);
+
     liberar_tag_metadata(metadata);
     return true;
 }
@@ -1603,7 +1644,7 @@ bool eliminar_tag(const char* filename, const char* tagname) {
             log_debug(logger, "[ELIMINAR TAG] Procesando bloque físico %d", physical_block);
 
             // Eliminar el hard link correspondiente a este bloque lógico
-            if (!eliminar_hard_link_bloque(filename, tagname, i)) {
+            if (!eliminar_hard_link_bloque(-1, filename, tagname, i)) {
                 log_warning(logger, "[ELIMINAR TAG] Error al eliminar hard link para bloque lógico %d", i);
             }
 
