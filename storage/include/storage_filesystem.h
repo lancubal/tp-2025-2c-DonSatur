@@ -133,4 +133,7 @@ bool reducir_tamaño_archivo(const char* filename, const char* tagname, tag_meta
 bool aumentar_tamaño_archivo(const char* filename, const char* tagname, tag_metadata_t* metadata, int nuevo_tamaño);
 int contar_referencias_bloque_fisico(int physical_block);
 
+// Función para eliminar tags
+bool eliminar_tag(const char* filename, const char* tagname);
+
 #endif // STORAGE_FILESYSTEM_H

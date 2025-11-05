@@ -298,6 +298,31 @@ bool manejar_storage_commit(const char* archivo, const char* tag) {
     return success;
 }
 
+bool manejar_storage_delete(const char* archivo, const char* tag) {
+    if (!archivo || !tag) {
+        log_error(logger, "[MANEJAR STORAGE DELETE] Parámetros inválidos");
+        return false;
+    }
+
+    log_debug(logger, "[MANEJAR STORAGE DELETE] Eliminando %s:%s", archivo, tag);
+
+    // Verificar que el tag existe
+    if (!existe_tag(archivo, tag)) {
+        log_error(logger, "[MANEJAR STORAGE DELETE] Tag %s:%s no existe", archivo, tag);
+        return false;
+    }
+
+    bool success = eliminar_tag(archivo, tag);
+
+    if (success) {
+        log_debug(logger, "[MANEJAR STORAGE DELETE] %s:%s eliminado exitosamente", archivo, tag);
+    } else {
+        log_error(logger, "[MANEJAR STORAGE DELETE] Error al eliminar %s:%s", archivo, tag);
+    }
+
+    return success;
+}
+
 void iniciarConexiones()
 {
     storageSocket = iniciarServerProceso(storage_config->puerto_escucha, "Storage");
@@ -514,12 +539,27 @@ void procesar_conexion(void *void_args)
         case STORAGE_DELETE:
         {
             log_debug(logger, "Recibido STORAGE_DELETE");
-            sleep(5); // Simular 5 segundos de procesamiento
 
-            // Respuesta mock exitosa
-            t_packet* response = create_packet(OK, 0, NULL, NULL);
+            // Deserializar los datos recibidos
+            t_storage_file_op delete_request;
+            deserialize_storage_file_op((char*)packet->payload, packet->payload_size, &delete_request);
+
+            // Aplicar retardo de operación configurado
+            usleep(storage_config->retardo_operacion * 1000);
+
+            // Ejecutar la operación
+            bool success = manejar_storage_delete(delete_request.archivo, delete_request.tag);
+
+            // Preparar respuesta
+            OP_CODES response_code = success ? OK : ERROR_OP;
+            t_packet* response = create_packet(response_code, 0, NULL, NULL);
             send_packet(cliente_socket, response);
             destroy_packet(response);
+
+            // Liberar memoria de la deserialización
+            if (delete_request.archivo) free(delete_request.archivo);
+            if (delete_request.tag) free(delete_request.tag);
+
             break;
         }
         // Errores

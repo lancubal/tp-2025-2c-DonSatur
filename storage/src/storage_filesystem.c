@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <errno.h>
+#include <dirent.h>
 
 // Variables globales del FS
 superblock_t* fs_superblock = NULL;
@@ -706,20 +707,6 @@ bool eliminar_file(const char* filename) {
     // Por ahora solo intentamos eliminar el directorio vacío
     bool success = (rmdir(file_path) == 0);
     free(file_path);
-
-    return success;
-}
-
-bool eliminar_tag(const char* filename, const char* tagname) {
-    if (!filename || !tagname) return false;
-
-    char* tag_path = obtener_path_tag(filename, tagname);
-    if (!tag_path) return false;
-
-    // TODO: Implementar eliminación recursiva de directorio
-    // Por ahora solo intentamos eliminar el directorio vacío
-    bool success = (rmdir(tag_path) == 0);
-    free(tag_path);
 
     return success;
 }
@@ -1577,5 +1564,135 @@ bool leer_bloque_logico(const char* filename, const char* tagname, int block_ind
              filename, tagname, block_index, physical_block, block_size);
 
     liberar_tag_metadata(metadata);
+    return true;
+}
+
+/**
+ * @brief Elimina un tag específico, liberando los bloques físicos que no son referenciados por otros tags
+ * @param filename Nombre del archivo
+ * @param tagname Nombre del tag a eliminar
+ * @return true si la eliminación fue exitosa, false en caso contrario
+ */
+bool eliminar_tag(const char* filename, const char* tagname) {
+    if (!filename || !tagname) {
+        log_error(logger, "[ELIMINAR TAG] Parámetros inválidos");
+        return false;
+    }
+
+    log_debug(logger, "[ELIMINAR TAG] Eliminando %s:%s", filename, tagname);
+
+    // Verificar que el tag existe
+    if (!existe_tag(filename, tagname)) {
+        log_error(logger, "[ELIMINAR TAG] El tag %s:%s no existe", filename, tagname);
+        return false;
+    }
+
+    // Cargar metadata del tag antes de eliminarlo
+    tag_metadata_t* metadata = NULL;
+    if (!cargar_tag_metadata(filename, tagname, &metadata)) {
+        log_error(logger, "[ELIMINAR TAG] Error al cargar metadata de %s:%s", filename, tagname);
+        return false;
+    }
+
+    // Recorrer todos los bloques físicos referenciados por este tag
+    for (int i = 0; i < list_size(metadata->blocks); i++) {
+        int* physical_block_ptr = list_get(metadata->blocks, i);
+        if (physical_block_ptr) {
+            int physical_block = *physical_block_ptr;
+
+            log_debug(logger, "[ELIMINAR TAG] Procesando bloque físico %d", physical_block);
+
+            // Eliminar el hard link correspondiente a este bloque lógico
+            if (!eliminar_hard_link_bloque(filename, tagname, i)) {
+                log_warning(logger, "[ELIMINAR TAG] Error al eliminar hard link para bloque lógico %d", i);
+            }
+
+            // Contar referencias restantes al bloque físico usando stat()
+            int referencias = contar_referencias_bloque_fisico(physical_block);
+
+            log_debug(logger, "[ELIMINAR TAG] Bloque físico %d tiene %d referencias restantes", physical_block, referencias);
+
+            // Si no hay más referencias, marcar el bloque como libre en el bitmap
+            if (referencias == 0) {
+                if (fs_bitmap && fs_bitmap->bitarray) {
+                    bitarray_clean_bit(fs_bitmap->bitarray, physical_block);
+                    log_debug(logger, "[ELIMINAR TAG] Bloque físico %d marcado como libre en bitmap", physical_block);
+                } else {
+                    log_error(logger, "[ELIMINAR TAG] Error: bitmap no inicializado");
+                }
+            }
+        }
+    }
+
+    // Liberar metadata
+    liberar_tag_metadata(metadata);
+
+    // Eliminar el directorio del tag
+    char* tag_path = obtener_path_tag(filename, tagname);
+    if (!tag_path) {
+        log_error(logger, "[ELIMINAR TAG] Error al obtener path del tag %s:%s", filename, tagname);
+        return false;
+    }
+
+    log_debug(logger, "[ELIMINAR TAG] Eliminando directorio: %s", tag_path);
+
+    // Eliminar archivos dentro del directorio del tag
+    DIR* dir = opendir(tag_path);
+    if (dir) {
+        struct dirent* entry;
+        while ((entry = readdir(dir)) != NULL) {
+            if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
+                continue;
+            }
+
+            char* file_path = string_from_format("%s/%s", tag_path, entry->d_name);
+            if (remove(file_path) != 0) {
+                log_warning(logger, "[ELIMINAR TAG] Error al eliminar archivo: %s", file_path);
+            } else {
+                log_debug(logger, "[ELIMINAR TAG] Archivo eliminado: %s", entry->d_name);
+            }
+            free(file_path);
+        }
+        closedir(dir);
+    }
+
+    // Eliminar el directorio del tag
+    if (rmdir(tag_path) != 0) {
+        log_error(logger, "[ELIMINAR TAG] Error al eliminar directorio del tag: %s", tag_path);
+        free(tag_path);
+        return false;
+    }
+
+    log_debug(logger, "[ELIMINAR TAG] Directorio del tag eliminado: %s", tag_path);
+    free(tag_path);
+
+    // Verificar si el directorio del archivo quedó vacío (sin otros tags)
+    char* file_path = obtener_path_file(filename);
+    if (file_path) {
+        DIR* file_dir = opendir(file_path);
+        if (file_dir) {
+            bool directorio_vacio = true;
+            struct dirent* entry;
+            while ((entry = readdir(file_dir)) != NULL) {
+                if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0) {
+                    directorio_vacio = false;
+                    break;
+                }
+            }
+            closedir(file_dir);
+
+            // Si no hay más tags, eliminar también el directorio del archivo
+            if (directorio_vacio) {
+                if (rmdir(file_path) == 0) {
+                    log_debug(logger, "[ELIMINAR TAG] Directorio del archivo eliminado: %s", file_path);
+                } else {
+                    log_warning(logger, "[ELIMINAR TAG] Error al eliminar directorio del archivo: %s", file_path);
+                }
+            }
+        }
+        free(file_path);
+    }
+
+    log_debug(logger, "[ELIMINAR TAG] Tag %s:%s eliminado exitosamente", filename, tagname);
     return true;
 }
