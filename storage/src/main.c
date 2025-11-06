@@ -50,39 +50,37 @@ void ejecutar_pruebas_storage() {
     imprimir_resultado_prueba("CREATE archivo1:tag2", resultado, STORAGE_SUCCESS);
 
     // 3. Escribir datos en bloques (primero necesitamos truncar para asignar espacio)
-    resultado = manejar_storage_truncate(4, "archivo1", "tag1", 100);
-    imprimir_resultado_prueba("TRUNCATE archivo1:tag1 size=100 (preparar)", resultado, STORAGE_SUCCESS);
+    resultado = manejar_storage_truncate(4, "archivo1", "tag1", 256);
+    imprimir_resultado_prueba("TRUNCATE archivo1:tag1 size=256 (preparar)", resultado, STORAGE_SUCCESS);
 
     resultado = manejar_storage_write(5, "archivo1", "tag1", 0, "Hola mundo desde el primer bloque");
-    imprimir_resultado_prueba("WRITE archivo1:tag1 pos=0", resultado, STORAGE_SUCCESS);
+    imprimir_resultado_prueba("WRITE archivo1:tag1 bloque=0", resultado, STORAGE_SUCCESS);
 
-    resultado = manejar_storage_write(6, "archivo1", "tag1", 64, "Segundo bloque de datos");
-    imprimir_resultado_prueba("WRITE archivo1:tag1 pos=64", resultado, STORAGE_SUCCESS);
+    resultado = manejar_storage_write(6, "archivo1", "tag1", 1, "Segundo bloque de datos");
+    imprimir_resultado_prueba("WRITE archivo1:tag1 bloque=1", resultado, STORAGE_SUCCESS);
 
     resultado = manejar_storage_truncate(7, "archivo2", "tag1", 80);
     imprimir_resultado_prueba("TRUNCATE archivo2:tag1 size=80 (preparar)", resultado, STORAGE_SUCCESS);
 
     resultado = manejar_storage_write(8, "archivo2", "tag1", 0, "Datos del archivo 2");
-    imprimir_resultado_prueba("WRITE archivo2:tag1 pos=0", resultado, STORAGE_SUCCESS);
+    imprimir_resultado_prueba("WRITE archivo2:tag1 bloque=0", resultado, STORAGE_SUCCESS);
 
     // 4. Leer datos de bloques
-    resultado = manejar_storage_read(9, "archivo1", "tag1", 0, 32, &datos_output);
-    imprimir_resultado_prueba("READ archivo1:tag1 pos=0 size=32", resultado, STORAGE_SUCCESS);
+    resultado = manejar_storage_read(9, "archivo1", "tag1", 0, &datos_output);
+    imprimir_resultado_prueba("READ archivo1:tag1 bloque=0", resultado, STORAGE_SUCCESS);
     if (datos_output) {
-        log_info(logger, "Datos leídos: %s", datos_output);
+        log_info(logger, "Datos leídos del bloque 0: %.32s...", datos_output);
         free(datos_output);
         datos_output = NULL;
     }
 
-    resultado = manejar_storage_read(10, "archivo2", "tag1", 0, 18, &datos_output);
-    imprimir_resultado_prueba("READ archivo2:tag1 pos=0 size=18", resultado, STORAGE_SUCCESS);
+    resultado = manejar_storage_read(10, "archivo2", "tag1", 0, &datos_output);
+    imprimir_resultado_prueba("READ archivo2:tag1 bloque=0", resultado, STORAGE_SUCCESS);
     if (datos_output) {
-        log_info(logger, "Datos leídos: %s", datos_output);
+        log_info(logger, "Datos leídos del bloque 0: %.32s...", datos_output);
         free(datos_output);
         datos_output = NULL;
-    }
-
-    // 5. Truncar archivo (reducir tamaño)
+    }    // 5. Truncar archivo (reducir tamaño)
     resultado = manejar_storage_truncate(11, "archivo1", "tag1", 50);
     imprimir_resultado_prueba("TRUNCATE archivo1:tag1 size=50", resultado, STORAGE_SUCCESS);
 
@@ -108,10 +106,10 @@ void ejecutar_pruebas_storage() {
     log_info(logger, "\n--- PRUEBAS DE MANEJO DE ERRORES ---");
 
     // 1. File/Tag inexistente
-    resultado = manejar_storage_read(17, "archivo_inexistente", "tag1", 0, 10, &datos_output);
+    resultado = manejar_storage_read(17, "archivo_inexistente", "tag1", 0, &datos_output);
     imprimir_resultado_prueba("READ archivo_inexistente:tag1", resultado, STORAGE_ERROR_FILE_TAG_INEXISTENTE);
 
-    resultado = manejar_storage_read(18, "archivo1", "tag_inexistente", 0, 10, &datos_output);
+    resultado = manejar_storage_read(18, "archivo1", "tag_inexistente", 0, &datos_output);
     imprimir_resultado_prueba("READ archivo1:tag_inexistente", resultado, STORAGE_ERROR_FILE_TAG_INEXISTENTE);
 
     resultado = manejar_storage_write(19, "archivo_inexistente", "tag1", 0, "datos");
@@ -138,8 +136,8 @@ void ejecutar_pruebas_storage() {
     imprimir_resultado_prueba("TRUNCATE en tag commitado", resultado, STORAGE_ERROR_ESCRITURA_NO_PERMITIDA);
 
     // 4. Lectura/Escritura fuera de límite
-    resultado = manejar_storage_read(26, "archivo1", "tag2", 1000, 10, &datos_output);
-    imprimir_resultado_prueba("READ fuera de límite", resultado, STORAGE_ERROR_LECTURA_FUERA_LIMITE);
+    resultado = manejar_storage_read(26, "archivo1", "tag2", 10, &datos_output);
+    imprimir_resultado_prueba("READ bloque fuera de límite", resultado, STORAGE_ERROR_LECTURA_FUERA_LIMITE);
 
     // 5. Taggear desde/hacia archivo inexistente
     resultado = manejar_storage_tag(27, "archivo_inexistente", "tag1", "archivo4", "tag1");
@@ -155,10 +153,10 @@ void ejecutar_pruebas_storage() {
     resultado = manejar_storage_write(30, "archivo1", "tag2", 0, "Datos en tag2 sin commitear");
     imprimir_resultado_prueba("WRITE archivo1:tag2 (WIP)", resultado, STORAGE_SUCCESS);
 
-    resultado = manejar_storage_read(31, "archivo1", "tag2", 0, 25, &datos_output);
-    imprimir_resultado_prueba("READ archivo1:tag2 (WIP)", resultado, STORAGE_SUCCESS);
+    resultado = manejar_storage_read(31, "archivo1", "tag2", 0, &datos_output);
+    imprimir_resultado_prueba("READ archivo1:tag2 bloque=0 (WIP)", resultado, STORAGE_SUCCESS);
     if (datos_output) {
-        log_info(logger, "Datos leídos: %s", datos_output);
+        log_info(logger, "Datos leídos del bloque 0: %.32s...", datos_output);
         free(datos_output);
         datos_output = NULL;
     }
@@ -198,6 +196,59 @@ void ejecutar_pruebas_storage() {
 
     resultado = manejar_storage_write(41, "archivo_dedup2", "tag1", 0, "Datos repetidos para deduplicacion");
     imprimir_resultado_prueba("WRITE mismos datos (dedup)", resultado, STORAGE_SUCCESS);
+
+    // ======== PRUEBAS ESPECÍFICAS PARA LECTURA/ESCRITURA POR BLOQUES ========
+    log_info(logger, "\n--- PRUEBAS DE LECTURA/ESCRITURA POR BLOQUES ---");
+
+    // Crear archivo para pruebas por bloques
+    resultado = manejar_storage_create(42, "archivo_bloques", "tag1");
+    imprimir_resultado_prueba("CREATE archivo_bloques:tag1", resultado, STORAGE_SUCCESS);
+
+    // Truncar para tener múltiples bloques (300 bytes = 3 bloques aprox)
+    resultado = manejar_storage_truncate(43, "archivo_bloques", "tag1", 300);
+    imprimir_resultado_prueba("TRUNCATE archivo_bloques:tag1 size=300", resultado, STORAGE_SUCCESS);
+
+    // Escribir datos en diferentes bloques
+    resultado = manejar_storage_write(44, "archivo_bloques", "tag1", 0, "Datos del bloque 0");
+    imprimir_resultado_prueba("WRITE archivo_bloques:tag1 bloque=0", resultado, STORAGE_SUCCESS);
+
+    resultado = manejar_storage_write(45, "archivo_bloques", "tag1", 1, "Datos del bloque 1");
+    imprimir_resultado_prueba("WRITE archivo_bloques:tag1 bloque=1", resultado, STORAGE_SUCCESS);
+
+    resultado = manejar_storage_write(46, "archivo_bloques", "tag1", 2, "Datos del bloque 2");
+    imprimir_resultado_prueba("WRITE archivo_bloques:tag1 bloque=2", resultado, STORAGE_SUCCESS);
+
+    // Leer cada bloque para verificar
+    resultado = manejar_storage_read(47, "archivo_bloques", "tag1", 0, &datos_output);
+    imprimir_resultado_prueba("READ archivo_bloques:tag1 bloque=0", resultado, STORAGE_SUCCESS);
+    if (resultado == STORAGE_SUCCESS && datos_output) {
+        log_info(logger, "Contenido bloque 0: '%.20s...'", datos_output);
+        free(datos_output);
+        datos_output = NULL;
+    }
+
+    resultado = manejar_storage_read(48, "archivo_bloques", "tag1", 1, &datos_output);
+    imprimir_resultado_prueba("READ archivo_bloques:tag1 bloque=1", resultado, STORAGE_SUCCESS);
+    if (resultado == STORAGE_SUCCESS && datos_output) {
+        log_info(logger, "Contenido bloque 1: '%.20s...'", datos_output);
+        free(datos_output);
+        datos_output = NULL;
+    }
+
+    resultado = manejar_storage_read(49, "archivo_bloques", "tag1", 2, &datos_output);
+    imprimir_resultado_prueba("READ archivo_bloques:tag1 bloque=2", resultado, STORAGE_SUCCESS);
+    if (resultado == STORAGE_SUCCESS && datos_output) {
+        log_info(logger, "Contenido bloque 2: '%.20s...'", datos_output);
+        free(datos_output);
+        datos_output = NULL;
+    }
+
+    // Prueba de error: bloque fuera de límite
+    resultado = manejar_storage_read(50, "archivo_bloques", "tag1", 10, &datos_output);
+    imprimir_resultado_prueba("READ bloque fuera de límite", resultado, STORAGE_ERROR_LECTURA_FUERA_LIMITE);
+
+    resultado = manejar_storage_write(51, "archivo_bloques", "tag1", 10, "dato inválido");
+    imprimir_resultado_prueba("WRITE bloque fuera de límite", resultado, STORAGE_ERROR_ESCRITURA_FUERA_LIMITE);
 
     log_info(logger, "========================================");
     log_info(logger, "PRUEBAS COMPLETADAS");

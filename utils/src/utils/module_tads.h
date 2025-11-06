@@ -40,15 +40,14 @@ typedef struct {
     int query_id;
     char* archivo;
     char* tag;
-    int direccion_base;
-    int tamaño;
+    int numero_bloque;
 } t_storage_read;
 
 typedef struct {
     int query_id;
     char* archivo;
     char* tag;
-    int direccion_base;
+    int numero_bloque;
     char* datos;
 } t_storage_write;
 

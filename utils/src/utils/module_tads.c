@@ -284,7 +284,7 @@ void serialize_storage_read(t_storage_read* read_op, char** buffer, size_t* size
     size_t archivo_len = strlen(read_op->archivo) + 1;
     size_t tag_len = strlen(read_op->tag) + 1;
 
-    *size = sizeof(size_t) + archivo_len + sizeof(size_t) + tag_len + sizeof(int) + sizeof(int);
+    *size = sizeof(size_t) + archivo_len + sizeof(size_t) + tag_len + sizeof(int);
     *buffer = malloc(*size);
     size_t offset = 0;
 
@@ -300,12 +300,8 @@ void serialize_storage_read(t_storage_read* read_op, char** buffer, size_t* size
     memcpy(*buffer + offset, read_op->tag, tag_len);
     offset += tag_len;
 
-    // Serializar direccion_base
-    memcpy(*buffer + offset, &read_op->direccion_base, sizeof(int));
-    offset += sizeof(int);
-
-    // Serializar tamaño
-    memcpy(*buffer + offset, &read_op->tamaño, sizeof(int));
+    // Serializar numero_bloque
+    memcpy(*buffer + offset, &read_op->numero_bloque, sizeof(int));
 }
 
 void deserialize_storage_read(char* buffer, size_t size, t_storage_read* read_op) {
@@ -327,12 +323,8 @@ void deserialize_storage_read(char* buffer, size_t size, t_storage_read* read_op
     memcpy(read_op->tag, buffer + offset, tag_len);
     offset += tag_len;
 
-    // Deserializar direccion_base
-    memcpy(&read_op->direccion_base, buffer + offset, sizeof(int));
-    offset += sizeof(int);
-
-    // Deserializar tamaño
-    memcpy(&read_op->tamaño, buffer + offset, sizeof(int));
+    // Deserializar numero_bloque
+    memcpy(&read_op->numero_bloque, buffer + offset, sizeof(int));
 }
 
 void serialize_storage_write(t_storage_write* write_op, char** buffer, size_t* size) {
@@ -357,8 +349,8 @@ void serialize_storage_write(t_storage_write* write_op, char** buffer, size_t* s
     memcpy(*buffer + offset, write_op->tag, tag_len);
     offset += tag_len;
 
-    // Serializar direccion_base
-    memcpy(*buffer + offset, &write_op->direccion_base, sizeof(int));
+    // Serializar numero_bloque
+    memcpy(*buffer + offset, &write_op->numero_bloque, sizeof(int));
     offset += sizeof(int);
 
     // Serializar datos
@@ -385,8 +377,8 @@ void deserialize_storage_write(char* buffer, size_t size, t_storage_write* write
     memcpy(write_op->tag, buffer + offset, tag_len);
     offset += tag_len;
 
-    // Deserializar direccion_base
-    memcpy(&write_op->direccion_base, buffer + offset, sizeof(int));
+    // Deserializar numero_bloque
+    memcpy(&write_op->numero_bloque, buffer + offset, sizeof(int));
     offset += sizeof(int);
 
     // Deserializar datos

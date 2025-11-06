@@ -59,19 +59,6 @@ bool cargar_superblock_desde_archivo(const char* path) {
     return fs_superblock != NULL;
 }
 
-bool guardar_superblock_en_archivo(const char* path) {
-    if (!fs_superblock) return false;
-
-    FILE* file = fopen(path, "w");
-    if (!file) return false;
-
-    fprintf(file, "FS_SIZE=%d\n", fs_superblock->fs_size);
-    fprintf(file, "BLOCK_SIZE=%d\n", fs_superblock->block_size);
-
-    fclose(file);
-    return true;
-}
-
 // ========== FUNCIONES DEL BITMAP ==========
 
 bitmap_t* crear_bitmap(int total_blocks) {

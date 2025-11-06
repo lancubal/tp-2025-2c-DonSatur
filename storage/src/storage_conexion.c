@@ -150,20 +150,42 @@ storage_error_t manejar_storage_tag(int query_id, const char* archivo_origen, co
     }
 }
 
-storage_error_t manejar_storage_write(int query_id, const char* archivo, const char* tag, int direccion_base, const char* datos) {
+storage_error_t manejar_storage_write(int query_id, const char* archivo, const char* tag, int numero_bloque, const char* datos) {
     if (!archivo || !tag || !datos) {
         storage_log_error(logger, STORAGE_ERROR_PARAMETROS_INVALIDOS, "parámetros nulos en WRITE");
         return STORAGE_ERROR_PARAMETROS_INVALIDOS;
     }
 
-    log_debug(logger, "[MANEJAR STORAGE WRITE] Escribiendo en %s:%s base:%d datos:'%s'",
-             archivo, tag, direccion_base, datos);
+    log_debug(logger, "[MANEJAR STORAGE WRITE] Escribiendo en %s:%s bloque:%d",
+             archivo, tag, numero_bloque);
+
+    if (numero_bloque < 0) {
+        storage_log_error(logger, STORAGE_ERROR_ESCRITURA_FUERA_LIMITE,
+                        string_from_format("Número de bloque inválido: %d", numero_bloque));
+        return STORAGE_ERROR_ESCRITURA_FUERA_LIMITE;
+    }
 
     // Verificar que el tag existe
     if (!existe_tag(archivo, tag)) {
         storage_log_error(logger, STORAGE_ERROR_FILE_TAG_INEXISTENTE,
                         string_from_format("Tag %s:%s no existe", archivo, tag));
         return STORAGE_ERROR_FILE_TAG_INEXISTENTE;
+    }
+
+    // Verificar que los datos tienen un tamaño válido para un bloque
+    extern superblock_t* fs_superblock;
+    if (!fs_superblock) {
+        storage_log_error(logger, STORAGE_ERROR_FILESYSTEM_ERROR, "Superblock no inicializado");
+        return STORAGE_ERROR_FILESYSTEM_ERROR;
+    }
+
+    int block_size = fs_superblock->block_size;
+    int datos_len = strlen(datos);
+    if (datos_len > block_size) {
+        storage_log_error(logger, STORAGE_ERROR_ESCRITURA_FUERA_LIMITE,
+                        string_from_format("Los datos exceden el tamaño del bloque (len:%d > block_size:%d)",
+                                         datos_len, block_size));
+        return STORAGE_ERROR_ESCRITURA_FUERA_LIMITE;
     }
 
     // Verificar que el tag no esté en estado COMMITED
@@ -181,44 +203,16 @@ storage_error_t manejar_storage_write(int query_id, const char* archivo, const c
         return STORAGE_ERROR_ESCRITURA_NO_PERMITIDA;
     }
 
-    // Verificar límites de escritura
-    int datos_len = strlen(datos);
-    if (direccion_base < 0 || direccion_base + datos_len > metadata->tamaño) {
+    // Verificar que el bloque está dentro del tamaño del archivo
+    int bloques_necesarios = (metadata->tamaño + block_size - 1) / block_size; // redondeo hacia arriba
+    if (numero_bloque >= bloques_necesarios) {
         storage_log_error(logger, STORAGE_ERROR_ESCRITURA_FUERA_LIMITE,
-                        string_from_format("Escritura fuera de límites en %s:%s (base:%d, datos_len:%d, tamaño:%d)",
-                                         archivo, tag, direccion_base, datos_len, metadata->tamaño));
+                        string_from_format("Bloque fuera de límites en %s:%s (bloque:%d >= bloques_necesarios:%d)",
+                                         archivo, tag, numero_bloque, bloques_necesarios));
         liberar_tag_metadata(metadata);
         return STORAGE_ERROR_ESCRITURA_FUERA_LIMITE;
     }
-
-    // Calcular el bloque lógico y desplazamiento basado en direccion_base
-    extern superblock_t* fs_superblock;
-    if (!fs_superblock) {
-        storage_log_error(logger, STORAGE_ERROR_FILESYSTEM_ERROR, "Superblock no inicializado");
-        liberar_tag_metadata(metadata);
-        return STORAGE_ERROR_FILESYSTEM_ERROR;
-    }
-
-    int block_size = fs_superblock->block_size;
-    int block_index = direccion_base / block_size;
-    int offset_en_bloque = direccion_base % block_size;
-
-    log_debug(logger, "[MANEJAR STORAGE WRITE] Dirección %d -> bloque %d, offset %d (tamaño bloque: %d)",
-             direccion_base, block_index, offset_en_bloque, block_size);
-
-    // Por simplicidad, vamos a escribir el contenido completo en el bloque
-    // En una implementación más completa, se manejaría el offset dentro del bloque
-
-    // Verificar que los datos caben en el bloque
-    if (offset_en_bloque + datos_len > block_size) {
-        storage_log_error(logger, STORAGE_ERROR_ESCRITURA_FUERA_LIMITE,
-                        string_from_format("Datos no caben en el bloque (offset:%d + len:%d > block_size:%d)",
-                                         offset_en_bloque, datos_len, block_size));
-        liberar_tag_metadata(metadata);
-        return STORAGE_ERROR_ESCRITURA_FUERA_LIMITE;
-    }
-
-    // Crear un buffer del tamaño del bloque e inicializarlo
+    // Crear un buffer del tamaño del bloque
     char* buffer_bloque = calloc(block_size, 1);
     if (!buffer_bloque) {
         storage_log_error(logger, STORAGE_ERROR_MEMORIA_INSUFICIENTE, "Error al asignar memoria para buffer write");
@@ -226,43 +220,31 @@ storage_error_t manejar_storage_write(int query_id, const char* archivo, const c
         return STORAGE_ERROR_MEMORIA_INSUFICIENTE;
     }
 
-    // Si hay offset, primero leer el contenido actual del bloque
-    if (offset_en_bloque > 0) {
-        // Intentar leer el contenido actual del bloque
-        char* bloque_path = obtener_path_logical_block(archivo, tag, block_index);
-        if (bloque_path && access(bloque_path, F_OK) == 0) {
-            // El bloque existe, leer su contenido actual
-            if (block_index < list_size(metadata->blocks)) {
-                int* physical_block_ptr = list_get(metadata->blocks, block_index);
-                if (physical_block_ptr) {
-                    leer_bloque_fisico(*physical_block_ptr, buffer_bloque, block_size);
-                }
-            }
-        }
-        free(bloque_path);
-    }
+    // Copiar los datos al buffer (completar con ceros si es necesario)
+    memcpy(buffer_bloque, datos, datos_len);
+    // El resto del buffer ya está en ceros por calloc
 
-    // Copiar los nuevos datos en la posición correcta del buffer
-    memcpy(buffer_bloque + offset_en_bloque, datos, datos_len);
+    log_debug(logger, "[MANEJAR STORAGE WRITE] Escribiendo bloque %d con %d bytes de datos",
+             numero_bloque, datos_len);
 
     // Escribir el bloque completo
-    bool success = escribir_bloque_logico(query_id, archivo, tag, block_index, buffer_bloque, block_size);
+    bool success = escribir_bloque_logico(query_id, archivo, tag, numero_bloque, buffer_bloque, block_size);
 
     if (success) {
-        log_debug(logger, "[MANEJAR STORAGE WRITE] Escritura exitosa en %s:%s bloque %d", archivo, tag, block_index);
+        log_debug(logger, "[MANEJAR STORAGE WRITE] Escritura exitosa en %s:%s bloque %d", archivo, tag, numero_bloque);
         free(buffer_bloque);
         liberar_tag_metadata(metadata);
         return STORAGE_SUCCESS;
     } else {
         storage_log_error(logger, STORAGE_ERROR_FILESYSTEM_ERROR,
-                        string_from_format("Error al escribir en %s:%s bloque %d", archivo, tag, block_index));
+                        string_from_format("Error al escribir en %s:%s bloque %d", archivo, tag, numero_bloque));
         free(buffer_bloque);
         liberar_tag_metadata(metadata);
         return STORAGE_ERROR_FILESYSTEM_ERROR;
     }
 }
 
-storage_error_t manejar_storage_read(int query_id, const char* archivo, const char* tag, int direccion_base, int tamaño, char** datos_output) {
+storage_error_t manejar_storage_read(int query_id, const char* archivo, const char* tag, int numero_bloque, char** datos_output) {
     if (!archivo || !tag || !datos_output) {
         storage_log_error(logger, STORAGE_ERROR_PARAMETROS_INVALIDOS, "parámetros nulos en READ");
         return STORAGE_ERROR_PARAMETROS_INVALIDOS;
@@ -270,7 +252,7 @@ storage_error_t manejar_storage_read(int query_id, const char* archivo, const ch
 
     *datos_output = NULL;
 
-    log_debug(logger, "[MANEJAR STORAGE READ] Leyendo %s:%s base:%d tamaño:%d", archivo, tag, direccion_base, tamaño);
+    log_debug(logger, "[MANEJAR STORAGE READ] Leyendo %s:%s bloque:%d", archivo, tag, numero_bloque);
 
     // Verificar que el archivo:tag existe
     if (!existe_tag(archivo, tag)) {
@@ -286,6 +268,14 @@ storage_error_t manejar_storage_read(int query_id, const char* archivo, const ch
         return STORAGE_ERROR_FILESYSTEM_ERROR;
     }
 
+    // Verificar que el número de bloque es válido
+    if (numero_bloque < 0) {
+        storage_log_error(logger, STORAGE_ERROR_LECTURA_FUERA_LIMITE,
+                        string_from_format("Número de bloque inválido en %s:%s (bloque:%d)",
+                                         archivo, tag, numero_bloque));
+        return STORAGE_ERROR_LECTURA_FUERA_LIMITE;
+    }
+
     // Verificar límites del archivo
     tag_metadata_t* metadata = NULL;
     if (!cargar_tag_metadata(archivo, tag, &metadata)) {
@@ -294,79 +284,38 @@ storage_error_t manejar_storage_read(int query_id, const char* archivo, const ch
         return STORAGE_ERROR_FILESYSTEM_ERROR;
     }
 
-    if (direccion_base < 0 || tamaño <= 0 || direccion_base + tamaño > metadata->tamaño) {
+    // Verificar que el bloque solicitado existe en el archivo
+    int total_bloques = list_size(metadata->blocks);
+    if (numero_bloque >= total_bloques) {
         storage_log_error(logger, STORAGE_ERROR_LECTURA_FUERA_LIMITE,
-                        string_from_format("Lectura fuera de límites en %s:%s (base:%d, tamaño:%d, tamaño_archivo:%d)",
-                                         archivo, tag, direccion_base, tamaño, metadata->tamaño));
+                        string_from_format("Bloque fuera de límites en %s:%s (bloque:%d, total_bloques:%d)",
+                                         archivo, tag, numero_bloque, total_bloques));
         liberar_tag_metadata(metadata);
         return STORAGE_ERROR_LECTURA_FUERA_LIMITE;
     }
 
     int block_size = fs_superblock->block_size;
-    int bloque_inicial = direccion_base / block_size;
-    int offset_inicial = direccion_base % block_size;
-    int bloques_necesarios = (offset_inicial + tamaño + block_size - 1) / block_size;
 
-    log_debug(logger, "[MANEJAR STORAGE READ] Lectura desde bloque %d, offset %d, %d bloques necesarios",
-             bloque_inicial, offset_inicial, bloques_necesarios);
-
-    // Crear buffer para almacenar todos los datos leídos
-    char* buffer_resultado = malloc(tamaño + 1);  // +1 para null terminator
-    if (!buffer_resultado) {
-        storage_log_error(logger, STORAGE_ERROR_MEMORIA_INSUFICIENTE, "Error al asignar memoria para resultado READ");
-        liberar_tag_metadata(metadata);
-        return STORAGE_ERROR_MEMORIA_INSUFICIENTE;
-    }
-
-    // Buffer temporal para leer bloques individuales
-    char* buffer_bloque = malloc(block_size);
+    // Crear buffer para el bloque completo
+    char* buffer_bloque = malloc(block_size + 1);  // +1 para null terminator
     if (!buffer_bloque) {
-        storage_log_error(logger, STORAGE_ERROR_MEMORIA_INSUFICIENTE, "Error al asignar memoria para buffer de bloque");
-        free(buffer_resultado);
+        storage_log_error(logger, STORAGE_ERROR_MEMORIA_INSUFICIENTE, "Error al asignar memoria para bloque READ");
         liberar_tag_metadata(metadata);
         return STORAGE_ERROR_MEMORIA_INSUFICIENTE;
     }
 
-    int bytes_leidos = 0;
-    bool lectura_exitosa = true;
-
-    // Leer los bloques necesarios
-    for (int i = 0; i < bloques_necesarios && lectura_exitosa; i++) {
-        int bloque_actual = bloque_inicial + i;
-
-        // Leer el bloque completo
-        if (leer_bloque_logico(query_id, archivo, tag, bloque_actual, buffer_bloque, block_size)) {
-            // Determinar cuántos bytes copiar de este bloque
-            int offset_en_bloque = (i == 0) ? offset_inicial : 0;
-            int bytes_a_copiar = block_size - offset_en_bloque;
-
-            // No superar el tamaño solicitado
-            if (bytes_leidos + bytes_a_copiar > tamaño) {
-                bytes_a_copiar = tamaño - bytes_leidos;
-            }
-
-            // Copiar los datos al buffer resultado
-            memcpy(buffer_resultado + bytes_leidos, buffer_bloque + offset_en_bloque, bytes_a_copiar);
-            bytes_leidos += bytes_a_copiar;
-
-            log_debug(logger, "[MANEJAR STORAGE READ] Bloque %d leído: %d bytes copiados", bloque_actual, bytes_a_copiar);
-        } else {
-            log_error(logger, "[MANEJAR STORAGE READ] Error al leer bloque %d", bloque_actual);
-            lectura_exitosa = false;
-        }
-    }
-
-    free(buffer_bloque);
-    liberar_tag_metadata(metadata);
-
-    if (lectura_exitosa) {
-        buffer_resultado[bytes_leidos] = '\0';  // Null terminator
-        log_debug(logger, "[MANEJAR STORAGE READ] Lectura exitosa: %d bytes leídos", bytes_leidos);
-        *datos_output = buffer_resultado;
+    // Leer el bloque completo
+    if (leer_bloque_logico(query_id, archivo, tag, numero_bloque, buffer_bloque, block_size)) {
+        buffer_bloque[block_size] = '\0';  // Null terminator
+        log_debug(logger, "[MANEJAR STORAGE READ] Bloque %d leído exitosamente (%d bytes)", numero_bloque, block_size);
+        liberar_tag_metadata(metadata);
+        *datos_output = buffer_bloque;
         return STORAGE_SUCCESS;
     } else {
-        free(buffer_resultado);
-        storage_log_error(logger, STORAGE_ERROR_FILESYSTEM_ERROR, "Error durante la lectura de bloques");
+        log_error(logger, "[MANEJAR STORAGE READ] Error al leer bloque %d", numero_bloque);
+        free(buffer_bloque);
+        liberar_tag_metadata(metadata);
+        storage_log_error(logger, STORAGE_ERROR_FILESYSTEM_ERROR, "Error durante la lectura del bloque");
         return STORAGE_ERROR_FILESYSTEM_ERROR;
     }
 }
@@ -545,7 +494,7 @@ void procesar_conexion(void *void_args)
 
             // Ejecutar la operación
             storage_error_t write_error = manejar_storage_write(write_request.query_id, write_request.archivo, write_request.tag,
-                                                              write_request.direccion_base, write_request.datos);
+                                                              write_request.numero_bloque, write_request.datos);
 
             // Enviar respuesta
             if (write_error == STORAGE_SUCCESS) {
@@ -576,7 +525,7 @@ void procesar_conexion(void *void_args)
 
             // Ejecutar la operación de lectura con archivo y tag separados
             char* datos_leidos = NULL;
-            storage_error_t read_error = manejar_storage_read(read_request.query_id, read_request.archivo, read_request.tag, read_request.direccion_base, read_request.tamaño, &datos_leidos);
+            storage_error_t read_error = manejar_storage_read(read_request.query_id, read_request.archivo, read_request.tag, read_request.numero_bloque, &datos_leidos);
 
             // Enviar respuesta
             if (read_error == STORAGE_SUCCESS && datos_leidos) {
