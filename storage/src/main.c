@@ -285,22 +285,20 @@ int main(int argc, char* argv[])
 
     log_info(logger, "Estructuras FS inicializadas correctamente");
 
-    /* // Iniciar servidor y aceptar conexiones
+    // Iniciar servidor y aceptar conexiones
     iniciarConexiones();
-    while(server_escuchar("Servidor Storage")); */
+    while(server_escuchar("Servidor Storage"));
 
 
     // EJECUTAR PRUEBAS COMPLETAS DEL MÓDULO STORAGE
-    ejecutar_pruebas_storage();
+    //ejecutar_pruebas_storage();
 
     log_info(logger, "Finalizando módulo storage");
 
     // Liberar estructuras del FS
     liberar_estructuras_fs();
 
-    // fin_conexion();
-
-
+    fin_conexion();
 
     return 0;
 }
