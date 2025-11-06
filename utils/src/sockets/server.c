@@ -29,10 +29,10 @@ int startServer(char* puerto)
     hints.ai_flags = AI_PASSIVE;
 
     // Obtenemos la información de la dirección
-    getaddrinfo(NULL, puerto, &hints, &servinfo);
-    if(errno != 0)
+    int status = getaddrinfo(NULL, puerto, &hints, &servinfo);
+    if(status != 0)
     {
-        log_error(logger, "Error en getaddrinfo: %d\n", errno);
+        log_error(logger, "Error en getaddrinfo: %s", gai_strerror(status));
         return -1;
     }
 
@@ -134,7 +134,7 @@ int esperar_cliente(const char* name, int socket_servidor) {
 int iniciarServerProceso(char* puerto, char* proceso) {
     //Iniciar servidor
     int socketServidor = startServer(puerto);
-    if(errno != 0) {
+    if(socketServidor == -1) {
         log_error(logger, "Error al iniciar servidor de %s: %s", proceso, strerror(errno));
         exit(-1);
     }
