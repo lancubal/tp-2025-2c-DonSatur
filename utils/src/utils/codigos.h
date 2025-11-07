@@ -24,10 +24,11 @@ typedef enum
     WORKER_RESULT = 351,       // Worker envía resultado al master
     WORKER_FINISHED = 352,     // Worker indica que terminó la query
     WORKER_CANCEL = 353,       // Master solicita al worker cancelar/desalojar query
-    WORKER_DESALOJAR = 354,    // Master solicita al worker desalojar query y obtener PC
-    WORKER_PC_RESPONSE = 355,  // Worker responde con PC actual de la query
-    WORKER_RESUME = 356,       // Master solicita al worker reanudar query desde PC específico
-    WORKER_DESALOJO = 357,    // Worker notifica al Master que la query fue desalojada y envía el PC
+    WORKER_CANCELLED = 354,    // Worker notifica que canceló la query
+    WORKER_DESALOJAR = 355,    // Master solicita al worker desalojar query y obtener PC
+    WORKER_PC_RESPONSE = 356,  // Worker responde con PC actual de la query
+    WORKER_RESUME = 357,       // Master solicita al worker reanudar query desde PC específico
+    WORKER_DESALOJO = 358,    // Worker notifica al Master que la query fue desalojada y envía el PC
     // WORKER
     WORKER_HANDSHAKE = 400, // Se conecta un Worker al master
     // ERRORES

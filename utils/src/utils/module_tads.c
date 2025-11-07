@@ -574,3 +574,23 @@ void deserialize_worker_pc_response(char* buffer, size_t size, t_worker_pc_respo
     // Deserializar success
     memcpy(&response->success, buffer + offset, sizeof(bool));
 }
+
+// Funciones para serialización de storage handshake response
+void serialize_storage_handshake_response(t_storage_handshake_response* response, char** buffer, size_t* size) {
+    // Calcular tamaño total
+    *size = sizeof(int); // block_size
+
+    // Asignar memoria
+    *buffer = malloc(*size);
+    size_t offset = 0;
+
+    // Serializar block_size
+    memcpy(*buffer + offset, &response->block_size, sizeof(int));
+}
+
+void deserialize_storage_handshake_response(char* buffer, size_t size, t_storage_handshake_response* response) {
+    size_t offset = 0;
+
+    // Deserializar block_size
+    memcpy(&response->block_size, buffer + offset, sizeof(int));
+}

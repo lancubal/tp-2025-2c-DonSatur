@@ -13,10 +13,6 @@
 t_log *logger = NULL;
 worker_config_t *worker_config = NULL;
 char *worker_id = NULL;
-t_list* filesTags_en_memoria = NULL; // Lista global de filestags
-void* espacio_usuario = NULL; // Espacio de memoria destinado al usuario 
-
-
 
 int main(int argc, char *argv[])
 {
@@ -54,11 +50,14 @@ int main(int argc, char *argv[])
     log_debug(logger, "Algoritmo de reemplazo: %s", worker_config->algoritmo_reemplazo);
     log_debug(logger, "Path queries: %s", worker_config->path_queries);
 
-    // Inicializar memoria interna y intérprete
+    // Primero iniciar conexiones con Storage y Master para obtener el block_size
+    iniciarConexiones();
+
+    // Después inicializar memoria interna
     inicializar_memoria();
 
-    // Iniciar conexiones con Storage y Master
-    iniciarConexiones();
+    // Finalmente iniciar los threads y procesar queries
+    iniciarThreads();
 
     log_info(logger, "=== FINALIZANDO WORKER %s ===", worker_id);
 

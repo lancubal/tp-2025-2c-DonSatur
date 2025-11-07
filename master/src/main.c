@@ -28,7 +28,7 @@ int main(int argc, char* argv[])
 
     // Iniciar el logger
     t_log_level log_level = log_level_from_string(master_config->log_level);
-    logger = crear_logger_con_nivel(log_level);
+    logger = crear_logger_con_nombre_y_nivel("master.log", log_level);
 
     log_info(logger, "=== INICIANDO MASTER ===");
     log_debug(logger, "Archivo de configuración: %s", argv[1]);

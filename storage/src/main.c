@@ -270,7 +270,7 @@ int main(int argc, char* argv[])
 
     // Iniciar el logger
     t_log_level log_level = log_level_from_string(storage_config->log_level);
-    logger = crear_logger_con_nivel(log_level);
+    logger = crear_logger_con_nombre_y_nivel("storage.log", log_level);
     log_info(logger, "Iniciando módulo storage");
     log_info(logger, "Configuración storage cargada correctamente");
 

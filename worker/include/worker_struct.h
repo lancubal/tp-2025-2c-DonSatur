@@ -16,6 +16,7 @@
 #include <pthread.h>
 #include <semaphore.h>
 #include "worker_config.h"
+#include "worker_conexion.h"
 
 typedef struct tabla_pagina {
     int frame;                      // marco en donde se encuentra la pagina
@@ -93,6 +94,14 @@ void liberar_frames_reservados(int* frames_a_liberar, size_t cantidad);
 filesTag_memoria_t* inicializar_filetag(char* file, char* tag, size_t tamanio_filetag_bytes);
 
 /*
+    * @brief Redimensiona un FileTag existente en memoria (para TRUNCATE)
+    * @param fileTag FileTag a redimensionar
+    * @param nuevo_tamanio Nuevo tamaño en bytes
+    * @return true si fue exitoso, false en caso contrario
+*/
+bool redimensionar_filetag(filesTag_memoria_t* fileTag, size_t nuevo_tamanio);
+
+/*
     * @brief Busca un FileTag en la lista de filesTags_memoria por su file y tag
     * @param file Nombre del archivo
     * @param tag Nombre del tag
@@ -132,6 +141,25 @@ int manejar_page_fault(filesTag_memoria_t* fileTag, tabla_pagina_t* entrada_fall
 bool cargar_pagina_desde_storage(filesTag_memoria_t* fileTag, tabla_pagina_t* entrada, int frame_asignado);
 
 /*
+    * @brief Escribe una página modificada de memoria al Storage
+    * @param marco_victima Marco físico que contiene la página modificada a escribir
+    * @return true si la operación fue exitosa, false en caso contrario
+*/
+bool escribir_pagina_modificada_storage(marco_fisico_control_t* marco_victima);
+
+/*
+    * @brief Sincroniza todas las páginas modificadas de un FileTag específico al Storage
+    * @param file Nombre del archivo
+    * @param tag Nombre del tag
+*/
+void sincronizar_paginas_modificadas(char* file, char* tag);
+
+/*
+    * @brief Sincroniza todas las páginas modificadas de todos los FileTags en memoria al Storage
+*/
+void sincronizar_todas_las_paginas_modificadas();
+
+/*
     * @brief Lee datos de un FileTag en memoria
     * @param fileTag Puntero al FileTag en memoria
     * @param direccion_base Dirección base desde donde leer
@@ -168,4 +196,5 @@ void mostrar_tabla_paginas_filetag(filesTag_memoria_t* ft);
  * @brief Muestra el estado del bitmap de frames
  */
 void mostrar_estado_bitmap();
+
 #endif

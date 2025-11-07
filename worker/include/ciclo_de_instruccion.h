@@ -3,6 +3,7 @@
 
 #include "worker_config.h"
 #include "worker_struct.h"
+#include "worker_conexion.h"
 #include <utils/module_tads.h>
 #include <utils/logger.h>
 
@@ -51,6 +52,7 @@ extern worker_config_t* worker_config;
 extern int socketMaster; // Socket para comunicación con Master
 extern int socketStorage; // Socket para comunicación con Storage
 extern bool desalojo_pendiente;
+extern bool cancelacion_pendiente;
 
 t_instruccion* leer_siguiente_instruccion();
 t_instruccion* parsear_instruccion(char* linea);
@@ -109,18 +111,20 @@ char* obtener_nombre_instruccion(t_tipo_instruccion tipo);
  * @brief Solicita la creación de un archivo al Storage
  * @param archivo Nombre del archivo
  * @param tag Tag del archivo
+ * @param query_id ID de la query actual
  * @return true si la operación fue exitosa
  */
-bool solicitar_crear_archivo(char* archivo, char* tag);
+bool solicitar_crear_archivo(char* archivo, char* tag, int query_id);
 
 /**
  * @brief Solicita truncate de un archivo al Storage
  * @param archivo Nombre del archivo
  * @param tag Tag del archivo
  * @param tamaño Nuevo tamaño del archivo
+ * @param query_id ID de la query actual
  * @return true si la operación fue exitosa
  */
-bool solicitar_truncate_archivo(char* archivo, char* tag, int tamaño);
+bool solicitar_truncate_archivo(char* archivo, char* tag, int tamaño, int query_id);
 
 /**
  * @brief Solicita datos de un archivo al Storage
@@ -132,14 +136,15 @@ bool solicitar_truncate_archivo(char* archivo, char* tag, int tamaño);
 char* solicitar_datos_storage(char* archivo, int direccion_base, int tamaño);
 
 /**
- * @brief Notifica una escritura al Storage
+ * @brief Notifica una escritura al Storage (por bloques)
  * @param archivo Nombre del archivo
  * @param tag Tag del archivo
- * @param direccion_base Dirección base de escritura
+ * @param numero_bloque Número del bloque donde escribir
  * @param datos Datos a escribir
+ * @param query_id ID de la query actual
  * @return true si la operación fue exitosa
  */
-bool notificar_escritura_storage(char* archivo, char* tag, int direccion_base, char* datos);
+bool notificar_escritura_storage(char* archivo, char* tag, int numero_bloque, char* datos, int query_id);
 
 /**
  * @brief Solicita crear un tag de un archivo al Storage
@@ -176,6 +181,40 @@ bool solicitar_flush_archivo(char* archivo, char* tag);
 bool solicitar_delete_archivo(char* archivo, char* tag);
 
 /**
+ * @brief Solicita datos específicos del Storage usando número de bloque
+ * @param archivo Nombre del archivo del cual leer
+ * @param tag Tag del archivo
+ * @param numero_bloque Número del bloque a leer
+ * @param query_id ID de la query actual
+ * @return String con los datos leídos (debe liberarse)
+ */
+char* solicitar_datos_read_storage(char* archivo, char* tag, int numero_bloque, int query_id);
+
+// ==================== FUNCIONES AUXILIARES PARA BLOQUES ====================
+
+/**
+ * @brief Convierte una dirección base a número de bloque (página)
+ * @param direccion_base Dirección base en bytes
+ * @param block_size Tamaño de bloque (128 bytes)
+ * @return Número de bloque correspondiente
+ */
+int direccion_a_bloque(int direccion_base, int block_size);
+
+/**
+ * @brief Convierte un número de bloque a dirección base
+ * @param numero_bloque Número del bloque
+ * @param block_size Tamaño de bloque (128 bytes)
+ * @return Dirección base en bytes
+ */
+int bloque_a_direccion(int numero_bloque, int block_size);
+
+/**
+ * @brief Obtiene el tamaño de bloque del storage (128 bytes)
+ * @return Tamaño del bloque
+ */
+int obtener_block_size(void);
+
+/**
  * @brief Notifica el fin de la query al Master
  * @return true si la operación fue exitosa
  */
@@ -189,7 +228,7 @@ bool notificar_end_query(void);
  * @param tamaño Tamaño de los datos
  * @return true si la operación fue exitosa
  */
-bool enviar_datos_read_master(char* datos, int tamaño);
+bool enviar_datos_read_master(char* archivo, char* tag, char* datos, int tamaño);
 
 bool notificar_desalojo_query(t_worker_query_execution* query);
 #endif // CICLO_DE_INSTRUCCION_H

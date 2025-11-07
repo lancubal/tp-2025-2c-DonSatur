@@ -411,14 +411,24 @@ void procesar_conexion(void *void_args)
             log_debug(logger, "HANDSHAKE '%s' conectando en socket: %d", id, cliente_socket);
             free(id);
 
-            // Enviar ACK
-            t_packet* ack_packet = malloc(sizeof(t_packet));
-            ack_packet->op_code = OK;
-            ack_packet->payload_size = 0;
-            ack_packet->payload = NULL;
-            send_packet(cliente_socket, ack_packet);
-            free(ack_packet->payload);
-            free(ack_packet);
+            // Preparar respuesta con el tamaño de bloque
+            t_storage_handshake_response response;
+            response.block_size = fs_superblock->block_size;
+
+            log_debug(logger, "Enviando block_size=%d al worker '%s'", response.block_size, id);
+
+            // Serializar la respuesta primero para obtener el tamaño correcto
+            char* serialized_data;
+            size_t serialized_size;
+            serialize_storage_handshake_response(&response, &serialized_data, &serialized_size);
+
+            // Crear y enviar packet con la respuesta del handshake
+            t_packet* response_packet = create_packet(OK, serialized_size, serialized_data, NULL);
+            send_packet(cliente_socket, response_packet);
+
+            // Limpiar memoria
+            free(serialized_data);
+            destroy_packet(response_packet);
             break;
         }
         case STORAGE_CREATE:

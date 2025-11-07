@@ -103,7 +103,7 @@ int esperar_cliente(const char* name, int socket_servidor) {
     // Aceptar una conexión de cliente
     int socket_cliente = accept(socket_servidor, (void*) &dir_cliente, &tam_direccion);
     // Si hubo un error al aceptar la conexión del cliente
-    if(errno != 0) {
+    if(socket_cliente == -1) {
         // Registrar el error y terminar el programa
         log_error(logger, "Error al aceptar la conexión del cliente: %s", strerror(errno));
         exit(-1);

@@ -49,6 +49,12 @@ t_worker_query_execution* query_actual = NULL;
 /** @brief Flag para controlar el ciclo de vida del thread de ejecución */
 bool thread_ejecucion_activo = true;
 
+/** @brief Flag para indicar cancelación pendiente de query */
+bool cancelacion_pendiente = false;
+
+// Variable global para almacenar el block_size recibido de storage
+int storage_block_size = 0;
+
 // ==================== FUNCIONES AUXILIARES ====================
 
 /**
@@ -58,6 +64,45 @@ bool thread_ejecucion_activo = true;
  * @param module_name Nombre del módulo para logs
  * @return true si el handshake fue exitoso, false en caso contrario
  */
+
+bool realizar_handshake_storage() {
+    log_debug(logger, "Realizando handshake con STORAGE...");
+
+    t_packet* packet = create_packet(STORAGE_HANDSHAKE, strlen(worker_id) + 1, worker_id, NULL);
+    if (!send_packet(socketStorage, packet)) {
+        log_error(logger, "ERROR: No se pudo enviar handshake al STORAGE");
+        destroy_packet(packet);
+        return false;
+    }
+    destroy_packet(packet);
+
+    // Esperar respuesta con el block_size
+    t_packet* respuesta = malloc(sizeof(t_packet));
+    if (recv_packet(socketStorage, respuesta)) {
+        if (respuesta->op_code == OK) {
+            // Deserializar la respuesta del handshake para obtener el block_size
+            t_storage_handshake_response response;
+            deserialize_storage_handshake_response((char*)respuesta->payload, respuesta->payload_size, &response);
+
+            storage_block_size = response.block_size;
+
+            log_debug(logger, "Handshake con STORAGE completado exitosamente. Block size: %d bytes", storage_block_size);
+            free(respuesta->payload);
+            free(respuesta);
+            return true;
+        } else {
+            log_error(logger, "ERROR: Handshake con STORAGE falló - código: %d", respuesta->op_code);
+            free(respuesta->payload);
+            free(respuesta);
+            return false;
+        }
+    } else {
+        log_error(logger, "ERROR: No se recibió respuesta del STORAGE");
+        free(respuesta);
+        return false;
+    }
+}
+
 bool realizar_handshake(int socket, OP_CODES op_code, const char* module_name) {
     log_debug(logger, "Realizando handshake con %s...", module_name);
 
@@ -117,7 +162,7 @@ void iniciarConexiones()
     }
     log_debug(logger, "Conexión con STORAGE establecida exitosamente");
 
-    if (!realizar_handshake(socketStorage, STORAGE_HANDSHAKE, "STORAGE")) {
+    if (!realizar_handshake_storage()) {
         exit(EXIT_FAILURE);
     }
 
@@ -139,7 +184,10 @@ void iniciarConexiones()
 
     log_debug(logger, "Worker %s conectado exitosamente a STORAGE y MASTER", worker_id);
     log_debug(logger, "Worker %s listo para recibir y procesar queries", worker_id);
+}
 
+void iniciarThreads()
+{
     // Crear threads de trabajo
     if (pthread_create(&hilo_ejecucion, NULL, thread_ejecucion_queries, NULL) != 0) {
         log_error(logger, "Error al crear thread de ejecución de queries");
@@ -321,8 +369,26 @@ void esperar_mensajes_master()
 
                 case WORKER_CANCEL:
                     log_warning(logger, "## Solicitud de cancelación/desalojo recibida del MASTER");
-                    /// TODO: Implementar cancelacion (por desconeccion de query)
-                    log_info(logger, "Query pausada por solicitud de desalojo");
+
+                    // Marcar cancelación pendiente - será verificada en el ciclo de instrucción
+                    pthread_mutex_lock(&mutex_ejecucion);
+                    cancelacion_pendiente = true;
+                    // Si hay una query ejecutándose, detenerla inmediatamente
+                    if (query_actual != NULL) {
+                        log_info(logger, "## Cancelando Query %d por desconexión de Query Control",
+                                query_actual->query_id);
+
+                        // Notificar al Master que la query fue cancelada
+                        notificar_query_cancelada(query_actual->query_id);
+
+                        // Limpiar query actual
+                        free(query_actual->path_archivo);
+                        free(query_actual);
+                        query_actual = NULL;
+                    }
+                    pthread_mutex_unlock(&mutex_ejecucion);
+
+                    log_info(logger, "Query cancelada por solicitud del MASTER");
                     break;
 
                 case WORKER_DESALOJAR:
@@ -371,6 +437,22 @@ void esperar_mensajes_master()
  * @param query_id ID de la query desalojada
  * @param pc Program counter final
  */
+void notificar_query_cancelada(int query_id) {
+    // Crear packet de notificación de cancelación
+    t_packet* cancel_packet = create_packet(WORKER_CANCELLED,
+                                          sizeof(int),
+                                          &query_id,
+                                          NULL);
+
+    if (send_packet(socketMaster, cancel_packet)) {
+        log_info(logger, "## Query %d cancelada - notificación enviada al MASTER", query_id);
+    } else {
+        log_error(logger, "Error enviando notificación de cancelación para Query %d", query_id);
+    }
+
+    destroy_packet(cancel_packet);
+}
+
 void enviar_respuesta_pc_desalojo(int query_id, int pc) {
     t_worker_pc_response pc_response = {
         .query_id = query_id,

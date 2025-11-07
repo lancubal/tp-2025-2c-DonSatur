@@ -81,6 +81,11 @@ typedef struct {
     int query_id;
 } t_worker_finished;
 
+// Estructura para respuesta del handshake de storage
+typedef struct {
+    int block_size;
+} t_storage_handshake_response;
+
 // Estructuras para mensajes de desalojo
 typedef struct {
     int query_id;
@@ -128,6 +133,10 @@ void deserialize_worker_desalojo(char* buffer, size_t size, t_worker_desalojo* d
 
 void serialize_worker_finished(t_worker_finished* finished, char** buffer, size_t* size);
 void deserialize_worker_finished(char* buffer, size_t size, t_worker_finished* finished);
+
+// Funciones para serialización de storage handshake response
+void serialize_storage_handshake_response(t_storage_handshake_response* response, char** buffer, size_t* size);
+void deserialize_storage_handshake_response(char* buffer, size_t size, t_storage_handshake_response* response);
 
 // Funciones para serialización de mensajes de desalojo
 void serialize_worker_desalojar_request(t_worker_desalojar_request* request, char** buffer, size_t* size);

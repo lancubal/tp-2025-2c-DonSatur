@@ -184,12 +184,19 @@ bool ejecutar_wait(t_instruccion* instruccion) {
  * @return true si la escritura fue exitosa, false en caso contrario
  */
 bool ejecutar_write(t_instruccion* instruccion) {
+    extern t_worker_query_execution* query_actual; // Query actual en ejecución
 
     log_debug(logger, "[EJECUTAR WRITE] Ejecutando WRITE %s:%s %d %s",
              instruccion->archivo, instruccion->tag,
              instruccion->direccion_base, instruccion->datos);
 
-    filesTag_memoria_t* fileTag = obtener_filetag_memoria(instruccion->archivo, instruccion->tag);
+    if (!query_actual) {
+        log_error(logger, "[EJECUTAR WRITE] No hay query actual en ejecución");
+        return false;
+    }
+
+    // Escribir primero en memoria interna del worker
+    filesTag_memoria_t* fileTag = buscar_fileTag(instruccion->archivo, instruccion->tag);
     if (fileTag == NULL) {
         log_error(logger, "[EJECUTAR WRITE] FileTag no encontrado en memoria: %s:%s",
                   instruccion->archivo, instruccion->tag);
@@ -202,48 +209,90 @@ bool ejecutar_write(t_instruccion* instruccion) {
                             strlen(instruccion->datos));
 
     if (!resultado) {
-        log_error(logger, "[EJECUTAR WRITE] Error al escribir");
+        log_error(logger, "[EJECUTAR WRITE] Error al escribir en memoria interna");
         return false;
     }
 
-    log_debug(logger, "[EJECUTAR WRITE] Escritura completada de %s:%s", instruccion->archivo, instruccion->tag);
-    return true;
+    // Convertir dirección base a número de bloque
+    int block_size = obtener_block_size();
+    int numero_bloque = direccion_a_bloque(instruccion->direccion_base, block_size);
 
+    // Notificar la escritura al Storage
+    if (!notificar_escritura_storage(instruccion->archivo, instruccion->tag,
+                                   numero_bloque, instruccion->datos, query_actual->query_id)) {
+        log_error(logger, "[EJECUTAR WRITE] Error al notificar escritura al Storage");
+        return false;
+    }
+
+    log_debug(logger, "[EJECUTAR WRITE] Escritura completada de %s:%s (bloque %d)",
+              instruccion->archivo, instruccion->tag, numero_bloque);
+    return true;
 }
 
 /**
  * @brief Ejecuta la instrucción READ, leyendo datos de la dirección especificada
- * @param instruccion Instrucción READ con archivo, tag, dirección base y tamaño
+ * @param instruccion Instrucción read con archivo, tag, dirección base y tamaño
  * @return true si la lectura fue exitosa, false en caso contrario
  */
 bool ejecutar_read(t_instruccion* instruccion) {
+    extern t_worker_query_execution* query_actual; // Query actual en ejecución
 
-    log_debug(logger, "[EJECUTAR READ] Ejecutando READ %s:%s %d %d",
+    log_debug(logger, "[EJECUTAR READ] Ejecutando READ %s:%s dirección:%d tamaño:%d",
              instruccion->archivo, instruccion->tag,
              instruccion->direccion_base, instruccion->tamaño);
 
-    filesTag_memoria_t* fileTag = obtener_filetag_memoria(instruccion->archivo, instruccion->tag);
-    if (fileTag == NULL) {
-        log_error(logger, "[EJECUTAR READ] FileTag no encontrado en memoria: %s:%s",
-                  instruccion->archivo, instruccion->tag);
+    if (!query_actual) {
+        log_error(logger, "[EJECUTAR READ] No hay query actual en ejecución");
         return false;
     }
 
-    char* buffer = malloc(instruccion->tamaño + 1);
-    bool resultado = leer(fileTag,
-         instruccion->direccion_base,
-         buffer,
-         instruccion->tamaño);
+    // Convertir dirección base a número de página/bloque
+    int block_size = obtener_block_size();
+    int numero_bloque = direccion_a_bloque(instruccion->direccion_base, block_size);
 
-    if (!resultado) {
-        log_error(logger, "[EJECUTAR READ] Error al leer de memoria");
+    log_debug(logger, "[EJECUTAR READ] Convirtiendo dirección %d a bloque %d (block_size=%d)",
+             instruccion->direccion_base, numero_bloque, block_size);
+
+    // Primero intentar leer desde memoria interna del worker
+    filesTag_memoria_t* fileTag = buscar_fileTag(instruccion->archivo, instruccion->tag);
+    if (fileTag != NULL) {
+        char* buffer = malloc(instruccion->tamaño + 1);
+        if (leer(fileTag, instruccion->direccion_base, buffer, instruccion->tamaño)) {
+            log_debug(logger, "[EJECUTAR READ] Datos leídos desde memoria interna");
+            buffer[instruccion->tamaño] = '\0';
+            bool resultado = enviar_datos_read_master(instruccion->archivo, instruccion->tag, buffer, instruccion->tamaño);
+            free(buffer);
+            return resultado;
+        }
+        free(buffer);
+    }
+
+    // Si no está en memoria o no se pudo leer, solicitar al Storage
+    char* datos_storage = solicitar_datos_read_storage(instruccion->archivo, instruccion->tag,
+                                                      numero_bloque, query_actual->query_id);
+
+    if (datos_storage == NULL) {
+        log_error(logger, "[EJECUTAR READ] Error al leer del Storage");
         return false;
     }
+
+    // Extraer solo el tamaño solicitado desde la posición correcta dentro del bloque
+    int offset_en_bloque = instruccion->direccion_base % block_size;
+    int bytes_disponibles = strlen(datos_storage) - offset_en_bloque;
+    int bytes_a_leer = (instruccion->tamaño < bytes_disponibles) ? instruccion->tamaño : bytes_disponibles;
+
+    char* datos_finales = malloc(bytes_a_leer + 1);
+    memcpy(datos_finales, datos_storage + offset_en_bloque, bytes_a_leer);
+    datos_finales[bytes_a_leer] = '\0';
+
+    log_debug(logger, "[EJECUTAR READ] Leídos %d bytes del Storage (offset=%d en bloque %d)",
+             bytes_a_leer, offset_en_bloque, numero_bloque);
 
     // Enviar datos al Master
-    bool resultado = enviar_datos_read_master(buffer, instruccion->tamaño);
-    free(buffer);
+    bool resultado = enviar_datos_read_master(instruccion->archivo, instruccion->tag, datos_finales, bytes_a_leer);
 
+    free(datos_storage);
+    free(datos_finales);
     return resultado;
 }
 
@@ -253,19 +302,30 @@ bool ejecutar_read(t_instruccion* instruccion) {
  * @return true si la creación fue exitosa, false en caso contrario
  */
 bool ejecutar_create(t_instruccion* instruccion) {
+    extern t_worker_query_execution* query_actual; // Query actual en ejecución
+
     log_debug(logger, "[EJECUTAR CREATE] Ejecutando CREATE %s:%s",
              instruccion->archivo, instruccion->tag);
 
+    if (!query_actual) {
+        log_error(logger, "[EJECUTAR CREATE] No hay query actual en ejecución");
+        return false;
+    }
+
     // Solicito la creacion del archivo y si es exitosa lo agrego a memoria
-    if (!solicitar_crear_archivo(instruccion->archivo, instruccion->tag)) {
+    if (!solicitar_crear_archivo(instruccion->archivo, instruccion->tag, query_actual->query_id)) {
         log_error(logger, "[EJECUTAR CREATE] Error al crear archivo en Storage");
         return false;
     }
 
     log_debug(logger, "[EJECUTAR CREATE] Archivo creado exitosamente en Storage: %s:%s",
               instruccion->archivo, instruccion->tag);
+
+    // Inicializar filetag en memoria interna del worker
     inicializar_filetag(instruccion->archivo, instruccion->tag, 0);
 
+    log_debug(logger, "[EJECUTAR CREATE] CREATE completado exitosamente para %s:%s",
+              instruccion->archivo, instruccion->tag);
     return true;
 }
 
@@ -275,10 +335,45 @@ bool ejecutar_create(t_instruccion* instruccion) {
  * @return true si el truncate fue exitoso, false en caso contrario
  */
 bool ejecutar_truncate(t_instruccion* instruccion) {
+    extern t_worker_query_execution* query_actual; // Query actual en ejecución
+
     log_debug(logger, "Ejecutando TRUNCATE %s:%s %d",
              instruccion->archivo, instruccion->tag, instruccion->tamaño);
 
-    return solicitar_truncate_archivo(instruccion->archivo, instruccion->tag, instruccion->tamaño);
+    if (!query_actual) {
+        log_error(logger, "[EJECUTAR TRUNCATE] No hay query actual en ejecución");
+        return false;
+    }
+
+    // Primero solicitar el truncate al storage
+    bool resultado = solicitar_truncate_archivo(instruccion->archivo, instruccion->tag, instruccion->tamaño, query_actual->query_id);
+
+    if (resultado) {
+        // Si el truncate fue exitoso en storage, actualizar o crear el FileTag en memoria
+        filesTag_memoria_t* fileTag = buscar_fileTag(instruccion->archivo, instruccion->tag);
+        if (fileTag != NULL) {
+            // FileTag existe en memoria - redimensionarlo
+            if (!redimensionar_filetag(fileTag, instruccion->tamaño)) {
+                log_error(logger, "[EJECUTAR TRUNCATE] Error al redimensionar FileTag en memoria para %s:%s",
+                         instruccion->archivo, instruccion->tag);
+                return false;
+            }
+            log_debug(logger, "[EJECUTAR TRUNCATE] FileTag %s:%s redimensionado exitosamente en memoria a %d bytes",
+                     instruccion->archivo, instruccion->tag, instruccion->tamaño);
+        } else {
+            // FileTag no existe en memoria - crearlo con el nuevo tamaño
+            fileTag = inicializar_filetag(instruccion->archivo, instruccion->tag, instruccion->tamaño);
+            if (fileTag == NULL) {
+                log_error(logger, "[EJECUTAR TRUNCATE] Error al crear FileTag en memoria para %s:%s",
+                         instruccion->archivo, instruccion->tag);
+                return false;
+            }
+            log_debug(logger, "[EJECUTAR TRUNCATE] FileTag %s:%s creado exitosamente en memoria con %d bytes",
+                     instruccion->archivo, instruccion->tag, instruccion->tamaño);
+        }
+    }
+
+    return resultado;
 }
 
 /**
@@ -322,6 +417,9 @@ bool ejecutar_flush(t_instruccion* instruccion) {
     log_debug(logger, "Ejecutando FLUSH %s:%s",
              instruccion->archivo, instruccion->tag);
 
+    // Sincronizar páginas modificadas antes del FLUSH
+    sincronizar_paginas_modificadas(instruccion->archivo, instruccion->tag);
+
     return solicitar_flush_archivo(instruccion->archivo, instruccion->tag);
 }
 
@@ -344,6 +442,9 @@ bool ejecutar_delete(t_instruccion* instruccion) {
  */
 bool ejecutar_end(t_instruccion* instruccion) {
     log_info(logger, "Ejecutando END - Finalizando query");
+
+    // Sincronizar todas las páginas modificadas antes de terminar
+    sincronizar_todas_las_paginas_modificadas();
 
     // Notificar al Master que la query ha terminado
     bool resultado = notificar_end_query();
@@ -429,6 +530,7 @@ void ciclo_de_instruccion(t_worker_query_execution* query){
         }
 
         // Ejecutar instrucción
+        log_debug(logger, "[CICLO] Ejecutando instrucción en PC %d", query->program_counter);
         if(!ejecutar_instruccion(instruccion)){
             log_error(logger, "Error al ejecutar instrucción en PC %d de la query ID %d",
                       query->program_counter, query->query_id);
@@ -436,8 +538,24 @@ void ciclo_de_instruccion(t_worker_query_execution* query){
             break;
         }
 
+        log_debug(logger, "[CICLO] Instrucción ejecutada exitosamente, incrementando PC de %d a %d",
+                  query->program_counter, query->program_counter + 1);
         query->program_counter++;
+        log_debug(logger, "[CICLO] Liberando instrucción");
         liberar_instruccion(instruccion);
+        log_debug(logger, "[CICLO] Instrucción liberada, continuando ciclo");
+
+        // Check cancelación pendiente
+        if(cancelacion_pendiente){
+            log_info(logger, "Cancelación pendiente - terminando ejecución de la query ID %d", query->query_id);
+
+            // Sincronizar páginas modificadas antes de cancelar
+            sincronizar_todas_las_paginas_modificadas();
+
+            notificar_query_cancelada(query->query_id);
+            cancelacion_pendiente = false;
+            break;
+        }
 
         //Check desalojo pendiente
         if(desalojo_pendiente){
@@ -512,19 +630,53 @@ char* obtener_nombre_instruccion(t_tipo_instruccion tipo) {
     }
 }
 
+// ==================== FUNCIONES AUXILIARES PARA BLOQUES ====================
+
+/**
+ * @brief Convierte una dirección base a número de bloque
+ * @param direccion_base Dirección base en bytes
+ * @param block_size Tamaño de bloque (128 bytes)
+ * @return Número de bloque correspondiente
+ */
+int direccion_a_bloque(int direccion_base, int block_size) {
+    return direccion_base / block_size;
+}
+
+/**
+ * @brief Convierte un número de bloque a dirección base
+ * @param numero_bloque Número del bloque
+ * @param block_size Tamaño de bloque (128 bytes)
+ * @return Dirección base en bytes
+ */
+int bloque_a_direccion(int numero_bloque, int block_size) {
+    return numero_bloque * block_size;
+}
+
+/**
+ * @brief Obtiene el tamaño de bloque del storage recibido durante el handshake
+ * @return Tamaño del bloque
+ */
+int obtener_block_size() {
+    // Usar el block_size recibido del storage durante el handshake
+    // Si no se ha establecido conexión aún, usar valor por defecto
+    return storage_block_size > 0 ? storage_block_size : 128;
+}
+
 // ==================== COMUNICACIÓN CON STORAGE ====================
 
 /**
  * @brief Solicita la creación de un archivo al Storage
  * @param archivo Nombre del archivo a crear
  * @param tag Tag del archivo
+ * @param query_id ID de la query actual
  * @return true si la operación fue exitosa, false en caso contrario
  */
-bool solicitar_crear_archivo(char* archivo, char* tag) {
-    log_debug(logger, "Enviando solicitud CREATE al Storage: %s:%s", archivo, tag);
+bool solicitar_crear_archivo(char* archivo, char* tag, int query_id) {
+    log_debug(logger, "Enviando solicitud CREATE al Storage: %s:%s query_id:%d", archivo, tag, query_id);
 
     // Crear estructura y serializar
     t_storage_create create_op;
+    create_op.query_id = query_id;
     create_op.archivo = archivo;
     create_op.tag = tag;
 
@@ -568,13 +720,16 @@ bool solicitar_crear_archivo(char* archivo, char* tag) {
  * @param archivo Nombre del archivo a truncar
  * @param tag Tag del archivo
  * @param tamaño Nuevo tamaño del archivo
+ * @param query_id ID de la query actual
  * @return true si la operación fue exitosa, false en caso contrario
  */
-bool solicitar_truncate_archivo(char* archivo, char* tag, int tamaño) {
-    log_debug(logger, "Enviando solicitud TRUNCATE al Storage: %s:%s tamaño:%d", archivo, tag, tamaño);
+bool solicitar_truncate_archivo(char* archivo, char* tag, int tamaño, int query_id) {
+    log_debug(logger, "Enviando solicitud TRUNCATE al Storage: %s:%s tamaño:%d query_id:%d",
+              archivo, tag, tamaño, query_id);
 
     // Crear estructura y serializar
     t_storage_truncate truncate_op;
+    truncate_op.query_id = query_id;
     truncate_op.archivo = archivo;
     truncate_op.tag = tag;
     truncate_op.tamaño = tamaño;
@@ -624,11 +779,12 @@ bool solicitar_truncate_archivo(char* archivo, char* tag, int tamaño) {
 char* solicitar_datos_storage(char* archivo, int direccion_base, int tamaño) {
     log_debug(logger, "Enviando solicitud READ al Storage: %s base:%d tamaño:%d", archivo, direccion_base, tamaño);
 
-    // Crear estructura y serializar
+    // Crear estructura y serializar (función legacy - usar solicitar_datos_read_storage en su lugar)
     t_storage_read read_op;
     read_op.archivo = archivo;
-    read_op.direccion_base = direccion_base;
-    read_op.tamaño = tamaño;
+    read_op.numero_bloque = direccion_a_bloque(direccion_base, obtener_block_size());
+    read_op.tag = "default"; // Tag por defecto para compatibilidad
+    read_op.query_id = 0; // Query ID por defecto para compatibilidad
 
     char* payload;
     size_t payload_size;
@@ -670,22 +826,83 @@ char* solicitar_datos_storage(char* archivo, int direccion_base, int tamaño) {
 }
 
 /**
- * @brief Notifica una escritura al Storage
+ * @brief Solicita datos específicos del Storage usando número de bloque (función de lectura)
+ * @param archivo Nombre del archivo del cual leer
+ * @param tag Tag del archivo
+ * @param numero_bloque Número del bloque a leer
+ * @param query_id ID de la query actual
+ * @return String con los datos leídos o NULL si hubo error
+ */
+char* solicitar_datos_read_storage(char* archivo, char* tag, int numero_bloque, int query_id) {
+    log_debug(logger, "Enviando solicitud READ al Storage: %s:%s bloque:%d query_id:%d",
+              archivo, tag, numero_bloque, query_id);
+
+    // Crear estructura y serializar para operación por bloques
+    t_storage_read read_op;
+    read_op.query_id = query_id;
+    read_op.archivo = archivo;
+    read_op.tag = tag;
+    read_op.numero_bloque = numero_bloque;
+
+    char* payload;
+    size_t payload_size;
+    serialize_storage_read(&read_op, &payload, &payload_size);
+
+    // Crear y enviar packet
+    t_packet* packet = create_packet(STORAGE_READ, payload_size, payload, NULL);
+
+    extern int socketStorage;
+    char* datos_resultado = NULL;
+
+    if (send_packet(socketStorage, packet)) {
+        // Esperar respuesta del Storage
+        t_packet* respuesta = malloc(sizeof(t_packet));
+        if (recv_packet(socketStorage, respuesta)) {
+            if (respuesta->op_code == OK && respuesta->payload_size > 0) {
+                // El Storage devuelve el bloque completo (128 bytes)
+                datos_resultado = malloc(respuesta->payload_size + 1);
+                memcpy(datos_resultado, respuesta->payload, respuesta->payload_size);
+                datos_resultado[respuesta->payload_size] = '\0';
+
+                log_debug(logger, "READ exitoso en Storage - bloque %d recibido (%zu bytes)",
+                         numero_bloque, respuesta->payload_size);
+            } else {
+                log_error(logger, "Error en READ - Storage respondió: %d", respuesta->op_code);
+            }
+            free(respuesta->payload);
+            free(respuesta);
+        } else {
+            log_error(logger, "Error al recibir respuesta de read del Storage");
+            free(respuesta);
+        }
+    } else {
+        log_error(logger, "Error al enviar read al Storage");
+    }
+
+    free(payload);
+    destroy_packet(packet);
+    return datos_resultado;
+}
+
+/**
+ * @brief Notifica una escritura al Storage (por bloques)
  * @param archivo Nombre del archivo donde escribir
  * @param tag Tag del archivo
- * @param direccion_base Dirección base donde escribir
+ * @param numero_bloque Número del bloque donde escribir
  * @param datos Datos a escribir
+ * @param query_id ID de la query actual
  * @return true si la operación fue exitosa, false en caso contrario
  */
-bool notificar_escritura_storage(char* archivo, char* tag, int direccion_base, char* datos) {
-    log_debug(logger, "Enviando solicitud WRITE al Storage: %s:%s base:%d datos:%s",
-             archivo, tag, direccion_base, datos);
+bool notificar_escritura_storage(char* archivo, char* tag, int numero_bloque, char* datos, int query_id) {
+    log_debug(logger, "Enviando solicitud WRITE al Storage: %s:%s bloque:%d datos:%.32s... query_id:%d",
+             archivo, tag, numero_bloque, datos, query_id);
 
     // Crear estructura y serializar
     t_storage_write write_op;
+    write_op.query_id = query_id;
     write_op.archivo = archivo;
     write_op.tag = tag;
-    write_op.direccion_base = direccion_base;
+    write_op.numero_bloque = numero_bloque;
     write_op.datos = datos;
 
     char* payload;
@@ -732,11 +949,20 @@ bool notificar_escritura_storage(char* archivo, char* tag, int direccion_base, c
  * @return true si la operación fue exitosa, false en caso contrario
  */
 bool solicitar_tag_archivo(char* archivo_origen, char* tag_origen, char* archivo_destino, char* tag_destino) {
-    log_debug(logger, "Enviando solicitud TAG al Storage: %s:%s -> %s:%s",
-             archivo_origen, tag_origen, archivo_destino, tag_destino);
+    extern t_worker_query_execution* query_actual; // Query actual en ejecución
+
+    if (!query_actual) {
+        log_error(logger, "[SOLICITAR TAG] No hay query actual en ejecución");
+        return false;
+    }
+
+    int query_id = query_actual->query_id;
+    log_debug(logger, "Enviando solicitud TAG al Storage: %s:%s -> %s:%s query_id:%d",
+             archivo_origen, tag_origen, archivo_destino, tag_destino, query_id);
 
     // Crear estructura y serializar
     t_storage_tag tag_op;
+    tag_op.query_id = query_id;
     tag_op.archivo_origen = archivo_origen;
     tag_op.tag_origen = tag_origen;
     tag_op.archivo_destino = archivo_destino;
@@ -785,10 +1011,19 @@ bool solicitar_tag_archivo(char* archivo_origen, char* tag_origen, char* archivo
  * @return true si la operación fue exitosa, false en caso contrario
  */
 bool solicitar_flush_archivo(char* archivo, char* tag) {
-    log_debug(logger, "Enviando solicitud FLUSH al Storage: %s:%s", archivo, tag);
+    extern t_worker_query_execution* query_actual; // Query actual en ejecución
+
+    if (!query_actual) {
+        log_error(logger, "[SOLICITAR FLUSH] No hay query actual en ejecución");
+        return false;
+    }
+
+    int query_id = query_actual->query_id;
+    log_debug(logger, "Enviando solicitud FLUSH al Storage: %s:%s query_id:%d", archivo, tag, query_id);
 
     // Crear estructura y serializar
     t_storage_file_op file_op;
+    file_op.query_id = query_id;
     file_op.archivo = archivo;
     file_op.tag = tag;
 
@@ -834,10 +1069,19 @@ bool solicitar_flush_archivo(char* archivo, char* tag) {
  * @return true si la operación fue exitosa, false en caso contrario
  */
 bool solicitar_commit_archivo(char* archivo, char* tag) {
-    log_debug(logger, "Enviando solicitud COMMIT al Storage: %s:%s", archivo, tag);
+    extern t_worker_query_execution* query_actual; // Query actual en ejecución
+
+    if (!query_actual) {
+        log_error(logger, "[SOLICITAR COMMIT] No hay query actual en ejecución");
+        return false;
+    }
+
+    int query_id = query_actual->query_id;
+    log_debug(logger, "Enviando solicitud COMMIT al Storage: %s:%s query_id:%d", archivo, tag, query_id);
 
     // Crear estructura y serializar
     t_storage_file_op file_op;
+    file_op.query_id = query_id;
     file_op.archivo = archivo;
     file_op.tag = tag;
 
@@ -883,9 +1127,55 @@ bool solicitar_commit_archivo(char* archivo, char* tag) {
  * @return true si la operación fue exitosa, false en caso contrario
  */
 bool solicitar_delete_archivo(char* archivo, char* tag) {
-    // TODO: Implementar comunicación real con Storage
-    log_debug(logger, "Solicitando DELETE al Storage: %s:%s", archivo, tag);
-    return true;
+    extern t_worker_query_execution* query_actual; // Query actual en ejecución
+
+    if (!query_actual) {
+        log_error(logger, "[SOLICITAR DELETE] No hay query actual en ejecución");
+        return false;
+    }
+
+    int query_id = query_actual->query_id;
+    log_debug(logger, "Enviando solicitud DELETE al Storage: %s:%s query_id:%d", archivo, tag, query_id);
+
+    // Crear estructura y serializar
+    t_storage_file_op file_op;
+    file_op.query_id = query_id;
+    file_op.archivo = archivo;
+    file_op.tag = tag;
+
+    char* payload;
+    size_t payload_size;
+    serialize_storage_file_op(&file_op, &payload, &payload_size);
+
+    // Crear y enviar packet
+    t_packet* packet = create_packet(STORAGE_DELETE, payload_size, payload, NULL);
+
+    extern int socketStorage;
+    bool exito = false;
+
+    if (send_packet(socketStorage, packet)) {
+        // Esperar respuesta del Storage
+        t_packet* respuesta = malloc(sizeof(t_packet));
+        if (recv_packet(socketStorage, respuesta)) {
+            if (respuesta->op_code == OK) {
+                log_debug(logger, "DELETE exitoso en Storage: %s:%s", archivo, tag);
+                exito = true;
+            } else {
+                log_error(logger, "Error en DELETE - Storage respondió: %d", respuesta->op_code);
+            }
+            free(respuesta->payload);
+            free(respuesta);
+        } else {
+            log_error(logger, "Error al recibir respuesta de DELETE del Storage");
+            free(respuesta);
+        }
+    } else {
+        log_error(logger, "Error al enviar DELETE al Storage");
+    }
+
+    free(payload);
+    destroy_packet(packet);
+    return exito;
 }
 
 /**
@@ -946,11 +1236,11 @@ bool notificar_end_query() {
  * @param tamaño Tamaño de los datos leídos
  * @return true si el envío fue exitoso, false en caso contrario
  */
-bool enviar_datos_read_master(char* datos, int tamaño) {
+bool enviar_datos_read_master(char* archivo, char* tag, char* datos, int tamaño) {
     // Crear resultado de query para enviar al Master
     t_query_result resultado;
-    resultado.file_name = string_duplicate("archivo_leido"); // TODO: Usar archivo real
-    resultado.tag = string_duplicate("tag_leido");           // TODO: Usar tag real
+    resultado.file_name = string_duplicate(archivo);
+    resultado.tag = string_duplicate(tag);
     resultado.datos = string_duplicate(datos);
 
     // Serializar el resultado
@@ -965,7 +1255,7 @@ bool enviar_datos_read_master(char* datos, int tamaño) {
     extern int socketMaster; // Socket definido en worker_conexion.c
 
     if (send_packet(socketMaster, packet)) {
-        log_info(logger, "## Datos enviados al MASTER: %s (tamaño: %d)", datos, tamaño);
+        log_info(logger, "## Datos enviados al MASTER: %s:%s (tamaño: %d)", archivo, tag, tamaño);
         exito = true;
     } else {
         log_error(logger, "Error al enviar datos al MASTER");
