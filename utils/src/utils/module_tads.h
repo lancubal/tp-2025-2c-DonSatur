@@ -8,6 +8,7 @@
 #include <sys/time.h>
 #include <string.h>
 #include <commons/string.h>
+#include <semaphore.h>
 
 // Estructura para información de query (Query Control -> Master)
 typedef struct {
@@ -144,5 +145,37 @@ void deserialize_worker_desalojar_request(char* buffer, size_t size, t_worker_de
 
 void serialize_worker_pc_response(t_worker_pc_response* response, char** buffer, size_t* size);
 void deserialize_worker_pc_response(char* buffer, size_t size, t_worker_pc_response* response);
+
+// ==================== ESTRUCTURAS PARA LOCKING DE FILETAGS ====================
+
+// Estructura para solicitar lock sobre un FileTag
+typedef struct {
+    int query_id;
+    char* archivo;
+    char* tag;
+} t_storage_filetag_lock_request;
+
+// Estructura interna para manejo de locks en Storage
+typedef struct {
+    char* archivo;
+    char* tag;
+    int owner_query_id;
+    bool is_locked;
+    time_t lock_time;
+    t_list* waiters;  // Lista de workers esperando este lock
+    sem_t wait_semaphore;  // Semáforo para bloquear workers esperando
+} t_filetag_lock;
+
+// Estructura para workers en espera
+typedef struct {
+    int query_id;
+    int worker_id;
+    int client_socket;
+    time_t wait_start_time;
+} t_lock_waiter;
+
+// Funciones para serialización de lock requests
+void serialize_storage_filetag_lock_request(t_storage_filetag_lock_request* request, char** buffer, size_t* size);
+void deserialize_storage_filetag_lock_request(char* buffer, size_t size, t_storage_filetag_lock_request* request);
 
 #endif // MODULE_TADS_H

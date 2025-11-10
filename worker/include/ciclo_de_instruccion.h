@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <time.h>
+#include <sys/socket.h>
 #include "sockets/protocol.h"
 
 // Tipos de instrucciones
@@ -33,6 +34,15 @@ typedef enum {
     DELETE,
     END
 } t_tipo_instruccion;
+
+// Estructura para tracking de locks por query
+typedef struct {
+    char* archivo;
+    char* tag;
+    int query_id;
+    bool is_locked;
+    time_t lock_acquired_time;
+} t_query_lock_tracker;
 
 // Estructura para representar una instrucción parseada
 typedef struct {
@@ -231,4 +241,73 @@ bool notificar_end_query(void);
 bool enviar_datos_read_master(char* archivo, char* tag, char* datos, int tamaño);
 
 bool notificar_desalojo_query(t_worker_query_execution* query);
+
+// ==================== FUNCIONES DE FILETAG LOCKING ====================
+
+/**
+ * @brief Solicita un lock sobre un FileTag al Storage
+ * @param archivo Nombre del archivo
+ * @param tag Nombre del tag
+ * @param query_id ID de la query que solicita el lock
+ * @return true si se adquirió el lock, false caso contrario
+ */
+bool solicitar_lock_filetag(char* archivo, char* tag, int query_id);
+
+/**
+ * @brief Libera un lock sobre un FileTag al Storage
+ * @param archivo Nombre del archivo
+ * @param tag Nombre del tag
+ * @param query_id ID de la query que posee el lock
+ * @return true si se liberó el lock, false caso contrario
+ */
+bool liberar_lock_filetag(char* archivo, char* tag, int query_id);
+
+// ==================== FUNCIONES DE FILETAG LOCKING AUTOMÁTICO ====================
+
+/**
+ * @brief Inicializa el sistema de tracking de locks
+ */
+void inicializar_lock_tracker();
+
+/**
+ * @brief Verifica si la query actual ya tiene lock sobre un FileTag
+ * @param query_id ID de la query
+ * @param archivo Nombre del archivo
+ * @param tag Nombre del tag
+ * @return true si la query posee el lock, false caso contrario
+ */
+bool query_tiene_lock(int query_id, const char* archivo, const char* tag);
+
+/**
+ * @brief Registra un lock adquirido en el tracker
+ * @param query_id ID de la query
+ * @param archivo Nombre del archivo
+ * @param tag Nombre del tag
+ */
+void registrar_lock_tracker(int query_id, const char* archivo, const char* tag);
+
+/**
+ * @brief Limpia todos los locks de una query
+ * @param query_id ID de la query a limpiar
+ */
+void limpiar_locks_query(int query_id);
+
+/**
+ * @brief Adquiere automáticamente un lock si es necesario
+ * @param archivo Nombre del archivo
+ * @param tag Nombre del tag
+ * @param query_id ID de la query que necesita el lock
+ * @return true si ya tenía o pudo adquirir el lock, false caso contrario
+ */
+bool auto_adquirir_lock_si_necesario(const char* archivo, const char* tag, int query_id);
+
+/**
+ * @brief Busca un lock en el tracker por archivo y tag
+ * @param archivo Nombre del archivo
+ * @param tag Nombre del tag
+ * @param query_id ID de la query
+ * @return Puntero al tracker o NULL si no existe
+ */
+t_query_lock_tracker* buscar_lock_tracker(const char* archivo, const char* tag, int query_id);
+
 #endif // CICLO_DE_INSTRUCCION_H

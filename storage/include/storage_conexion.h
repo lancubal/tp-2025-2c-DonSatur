@@ -173,4 +173,47 @@ storage_error_t manejar_storage_commit(int query_id, const char* archivo, const 
  */
 storage_error_t manejar_storage_delete(int query_id, const char* archivo, const char* tag);
 
+// ==================== FUNCIONES DE MANEJO DE LOCKS ====================
+
+/**
+ * @brief Inicializa el sistema de FileTag locks
+ */
+void inicializar_sistema_locks();
+
+/**
+ * @brief Intenta adquirir un lock sobre un FileTag
+ * @param query_id ID de la query que solicita el lock
+ * @param archivo Nombre del archivo
+ * @param tag Nombre del tag
+ * @param client_socket Socket del cliente para notificaciones
+ * @return true si se adquirió el lock, false si ya está ocupado
+ */
+bool adquirir_filetag_lock(int query_id, const char* archivo, const char* tag, int client_socket, int worker_id);
+
+/**
+ * @brief Libera un lock sobre un FileTag
+ * @param query_id ID de la query que posee el lock
+ * @param archivo Nombre del archivo
+ * @param tag Nombre del tag
+ * @return true si se liberó el lock, false si hubo error
+ */
+bool liberar_filetag_lock(int query_id, const char* archivo, const char* tag);
+
+/**
+ * @brief Libera todos los locks poseídos por una query específica
+ * @param query_id ID de la query cuyos locks se liberarán
+ */
+void liberar_locks_de_query(int query_id);
+
+/**
+ * @brief Verifica si una query tiene permisos para acceder a un FileTag
+ * @param query_id ID de la query
+ * @param archivo Nombre del archivo
+ * @param tag Nombre del tag
+ * @return true si la query tiene el lock, false caso contrario
+ */
+bool verificar_permisos_filetag(int query_id, const char* archivo, const char* tag);
+
+
+
 #endif // STORAGE_CONEXION_H

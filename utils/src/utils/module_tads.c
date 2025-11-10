@@ -594,3 +594,56 @@ void deserialize_storage_handshake_response(char* buffer, size_t size, t_storage
     // Deserializar block_size
     memcpy(&response->block_size, buffer + offset, sizeof(int));
 }
+
+// ==================== FUNCIONES DE SERIALIZACIÓN PARA FILETAG LOCKS ====================
+
+void serialize_storage_filetag_lock_request(t_storage_filetag_lock_request* request, char** buffer, size_t* size) {
+    // Calcular tamaños
+    size_t archivo_len = strlen(request->archivo) + 1;
+    size_t tag_len = strlen(request->tag) + 1;
+
+    // Calcular tamaño total
+    *size = sizeof(int) + sizeof(size_t) + archivo_len + sizeof(size_t) + tag_len;
+
+    // Asignar memoria
+    *buffer = malloc(*size);
+    size_t offset = 0;
+
+    // Serializar query_id
+    memcpy(*buffer + offset, &request->query_id, sizeof(int));
+    offset += sizeof(int);
+
+    // Serializar archivo
+    memcpy(*buffer + offset, &archivo_len, sizeof(size_t));
+    offset += sizeof(size_t);
+    memcpy(*buffer + offset, request->archivo, archivo_len);
+    offset += archivo_len;
+
+    // Serializar tag
+    memcpy(*buffer + offset, &tag_len, sizeof(size_t));
+    offset += sizeof(size_t);
+    memcpy(*buffer + offset, request->tag, tag_len);
+}
+
+void deserialize_storage_filetag_lock_request(char* buffer, size_t size, t_storage_filetag_lock_request* request) {
+    size_t offset = 0;
+
+    // Deserializar query_id
+    memcpy(&request->query_id, buffer + offset, sizeof(int));
+    offset += sizeof(int);
+
+    // Deserializar archivo
+    size_t archivo_len;
+    memcpy(&archivo_len, buffer + offset, sizeof(size_t));
+    offset += sizeof(size_t);
+    request->archivo = malloc(archivo_len);
+    memcpy(request->archivo, buffer + offset, archivo_len);
+    offset += archivo_len;
+
+    // Deserializar tag
+    size_t tag_len;
+    memcpy(&tag_len, buffer + offset, sizeof(size_t));
+    offset += sizeof(size_t);
+    request->tag = malloc(tag_len);
+    memcpy(request->tag, buffer + offset, tag_len);
+}

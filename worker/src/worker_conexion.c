@@ -68,7 +68,11 @@ int storage_block_size = 0;
 bool realizar_handshake_storage() {
     log_debug(logger, "Realizando handshake con STORAGE...");
 
-    t_packet* packet = create_packet(STORAGE_HANDSHAKE, strlen(worker_id) + 1, worker_id, NULL);
+    // Convertir worker_id string a int para el nuevo handshake
+    int worker_id_int = atoi(worker_id);
+
+    // Usar el nuevo handshake específico de Worker que incluye worker_id como int
+    t_packet* packet = create_packet(STORAGE_WORKER_HANDSHAKE, sizeof(int), &worker_id_int, NULL);
     if (!send_packet(socketStorage, packet)) {
         log_error(logger, "ERROR: No se pudo enviar handshake al STORAGE");
         destroy_packet(packet);

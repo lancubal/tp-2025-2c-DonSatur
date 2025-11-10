@@ -13,6 +13,37 @@
 // Variables globales
 bool desalojo_pendiente = false;
 
+// Sistema de tracking de locks automático
+t_list* query_locks_tracker = NULL;
+pthread_mutex_t locks_tracker_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+// Declaraciones adelantadas de funciones
+void liberar_lock_especifico(int query_id, const char* archivo, const char* tag);
+
+/**
+ * @brief Función helper que recibe packets filtrando notificaciones push inesperadas
+ * @param socket Socket del que recibir
+ * @param packet Packet donde almacenar la respuesta
+ * @return true si se recibió la respuesta esperada, false en caso de error
+ */
+bool recv_packet_filtered(int socket, t_packet* packet) {
+    while (recv_packet(socket, packet)) {
+        if (packet->op_code == STORAGE_LOCK_ACQUIRED) {
+            // Notificación push inesperada durante operación síncrona - ignorar
+            log_warning(logger, "[PUSH FILTER] Ignorando notificación push STORAGE_LOCK_ACQUIRED durante operación síncrona");
+            if (packet->payload) {
+                free(packet->payload);
+                packet->payload = NULL;
+            }
+            continue;
+        }
+        // Respuesta válida recibida
+        return true;
+    }
+    // Error al recibir
+    return false;
+}
+
 // ==================== PARSING DE INSTRUCCIONES ====================
 
 /**
@@ -195,6 +226,13 @@ bool ejecutar_write(t_instruccion* instruccion) {
         return false;
     }
 
+    // Adquirir lock automáticamente antes de escribir
+    if (!auto_adquirir_lock_si_necesario(instruccion->archivo, instruccion->tag, query_actual->query_id)) {
+        log_error(logger, "[EJECUTAR WRITE] No se pudo adquirir lock para %s:%s",
+                 instruccion->archivo, instruccion->tag);
+        return false;
+    }
+
     // Escribir primero en memoria interna del worker
     filesTag_memoria_t* fileTag = buscar_fileTag(instruccion->archivo, instruccion->tag);
     if (fileTag == NULL) {
@@ -226,6 +264,8 @@ bool ejecutar_write(t_instruccion* instruccion) {
 
     log_debug(logger, "[EJECUTAR WRITE] Escritura completada de %s:%s (bloque %d)",
               instruccion->archivo, instruccion->tag, numero_bloque);
+    log_debug(logger, "[EJECUTAR WRITE] Escritura completada de %s:%s (bloque %d)",
+              instruccion->archivo, instruccion->tag, numero_bloque);
     return true;
 }
 
@@ -243,6 +283,13 @@ bool ejecutar_read(t_instruccion* instruccion) {
 
     if (!query_actual) {
         log_error(logger, "[EJECUTAR READ] No hay query actual en ejecución");
+        return false;
+    }
+
+    // Adquirir lock automáticamente antes de leer
+    if (!auto_adquirir_lock_si_necesario(instruccion->archivo, instruccion->tag, query_actual->query_id)) {
+        log_error(logger, "[EJECUTAR READ] No se pudo adquirir lock para %s:%s",
+                 instruccion->archivo, instruccion->tag);
         return false;
     }
 
@@ -271,25 +318,76 @@ bool ejecutar_read(t_instruccion* instruccion) {
     char* datos_storage = solicitar_datos_read_storage(instruccion->archivo, instruccion->tag,
                                                       numero_bloque, query_actual->query_id);
 
+    log_debug(logger, "[READ CALLER 1] Retorno de solicitar_datos_read_storage: %p", datos_storage);
+
     if (datos_storage == NULL) {
         log_error(logger, "[EJECUTAR READ] Error al leer del Storage");
         return false;
     }
 
+    log_debug(logger, "[READ CALLER 2] datos_storage válido, verificando contenido...");
+
+    // Verificar que los datos sean válidos antes de usar strlen
+    if (datos_storage[0] == '\0') {
+        log_debug(logger, "[READ CALLER 3] datos_storage está vacío");
+    } else {
+        log_debug(logger, "[READ CALLER 4] Primeros caracteres de datos_storage: %.10s", datos_storage);
+    }
+
     // Extraer solo el tamaño solicitado desde la posición correcta dentro del bloque
+    log_debug(logger, "[READ CALLER 5] Calculando offset_en_bloque: %d %% %d", instruccion->direccion_base, block_size);
     int offset_en_bloque = instruccion->direccion_base % block_size;
-    int bytes_disponibles = strlen(datos_storage) - offset_en_bloque;
+    log_debug(logger, "[READ CALLER 6] offset_en_bloque = %d", offset_en_bloque);
+
+    // Usar el tamaño del bloque completo en lugar de strlen
+    // El Storage envía bloques completos de block_size bytes
+    extern int obtener_block_size();
+    int longitud_bloque = obtener_block_size();
+
+    log_debug(logger, "[READ CALLER 7] Usando tamaño de bloque completo: %d bytes", longitud_bloque);
+    log_debug(logger, "[READ CALLER 8] longitud_bloque = %d, offset_en_bloque = %d", longitud_bloque, offset_en_bloque);
+
+    // Validar que el offset no exceda el tamaño del bloque
+    if (offset_en_bloque >= longitud_bloque) {
+        log_error(logger, "[READ CALLER ERROR] Offset %d excede el tamaño del bloque %d", offset_en_bloque, longitud_bloque);
+        free(datos_storage);
+        return false;
+    }
+
+    int bytes_disponibles = longitud_bloque - offset_en_bloque;
+    log_debug(logger, "[READ CALLER 8B] bytes_disponibles = %d", bytes_disponibles);
+
     int bytes_a_leer = (instruccion->tamaño < bytes_disponibles) ? instruccion->tamaño : bytes_disponibles;
 
+    // Validar que bytes_a_leer sea positivo
+    if (bytes_a_leer <= 0) {
+        log_error(logger, "[READ CALLER ERROR] bytes_a_leer = %d (no válido)", bytes_a_leer);
+        free(datos_storage);
+        return false;
+    }
+
+    log_debug(logger, "[READ CALLER 9] bytes_a_leer = %d", bytes_a_leer);
+
+    log_debug(logger, "[READ CALLER 10] Malloc de %d bytes para datos_finales", bytes_a_leer + 1);
     char* datos_finales = malloc(bytes_a_leer + 1);
+    log_debug(logger, "[READ CALLER 11] Malloc exitoso: %p", datos_finales);
+
+    log_debug(logger, "[READ CALLER 12] Llamando memcpy desde %p + %d", datos_storage, offset_en_bloque);
     memcpy(datos_finales, datos_storage + offset_en_bloque, bytes_a_leer);
+    log_debug(logger, "[READ CALLER 13] memcpy exitoso");
+
     datos_finales[bytes_a_leer] = '\0';
+    log_debug(logger, "[READ CALLER 14] Asignación de null terminator exitosa");
 
     log_debug(logger, "[EJECUTAR READ] Leídos %d bytes del Storage (offset=%d en bloque %d)",
              bytes_a_leer, offset_en_bloque, numero_bloque);
 
+    log_debug(logger, "[READ CALLER 15] Llamando enviar_datos_read_master...");
+
     // Enviar datos al Master
     bool resultado = enviar_datos_read_master(instruccion->archivo, instruccion->tag, datos_finales, bytes_a_leer);
+
+    log_debug(logger, "[READ CALLER 16] enviar_datos_read_master retornó: %s", resultado ? "true" : "false");
 
     free(datos_storage);
     free(datos_finales);
@@ -309,6 +407,13 @@ bool ejecutar_create(t_instruccion* instruccion) {
 
     if (!query_actual) {
         log_error(logger, "[EJECUTAR CREATE] No hay query actual en ejecución");
+        return false;
+    }
+
+    // Adquirir lock automáticamente antes de crear el archivo
+    if (!auto_adquirir_lock_si_necesario(instruccion->archivo, instruccion->tag, query_actual->query_id)) {
+        log_error(logger, "[EJECUTAR CREATE] No se pudo adquirir lock para %s:%s",
+                 instruccion->archivo, instruccion->tag);
         return false;
     }
 
@@ -396,6 +501,8 @@ bool ejecutar_tag(t_instruccion* instruccion) {
  * @return true si el commit fue exitoso, false en caso contrario
  */
 bool ejecutar_commit(t_instruccion* instruccion) {
+    extern t_worker_query_execution* query_actual;
+
     log_debug(logger, "Ejecutando COMMIT %s:%s",
              instruccion->archivo, instruccion->tag);
 
@@ -405,25 +512,37 @@ bool ejecutar_commit(t_instruccion* instruccion) {
         return false;
     }
 
-    return solicitar_commit_archivo(instruccion->archivo, instruccion->tag);
-}
+    bool resultado = solicitar_commit_archivo(instruccion->archivo, instruccion->tag);
 
-/**
+    // Si el COMMIT fue exitoso, liberar el lock para este FileTag específico
+    if (resultado && query_actual) {
+        liberar_lock_especifico(query_actual->query_id, instruccion->archivo, instruccion->tag);
+    }
+
+    return resultado;
+}/**
  * @brief Ejecuta la instrucción FLUSH, volcando cambios pendientes a Storage
  * @param instruccion Instrucción FLUSH con archivo y tag
  * @return true si el flush fue exitoso, false en caso contrario
  */
 bool ejecutar_flush(t_instruccion* instruccion) {
+    extern t_worker_query_execution* query_actual;
+
     log_debug(logger, "Ejecutando FLUSH %s:%s",
              instruccion->archivo, instruccion->tag);
 
     // Sincronizar páginas modificadas antes del FLUSH
     sincronizar_paginas_modificadas(instruccion->archivo, instruccion->tag);
 
-    return solicitar_flush_archivo(instruccion->archivo, instruccion->tag);
-}
+    bool resultado = solicitar_flush_archivo(instruccion->archivo, instruccion->tag);
 
-/**
+    // Si el FLUSH fue exitoso, liberar el lock para este FileTag específico
+    if (resultado && query_actual) {
+        liberar_lock_especifico(query_actual->query_id, instruccion->archivo, instruccion->tag);
+    }
+
+    return resultado;
+}/**
  * @brief Ejecuta la instrucción DELETE, eliminando un archivo en Storage
  * @param instruccion Instrucción DELETE con archivo y tag
  * @return true si la eliminación fue exitosa, false en caso contrario
@@ -521,11 +640,16 @@ t_instruccion* leer_siguiente_instruccion(t_worker_query_execution* query) {
  * @param query Contexto de ejecución con query_id, program_counter y path del archivo
  */
 void ciclo_de_instruccion(t_worker_query_execution* query){
+    // Inicializar sistema de locks automáticos para esta query
+    inicializar_lock_tracker();
+
     while(1){
         // Obtener instruccion
         t_instruccion* instruccion = leer_siguiente_instruccion(query);
         if(instruccion == NULL){
             log_info(logger, "Fin de la ejecución de la query ID %d", query->query_id);
+            // Liberar todos los locks de la query al finalizar
+            limpiar_locks_query(query->query_id);
             break;
         }
 
@@ -534,6 +658,8 @@ void ciclo_de_instruccion(t_worker_query_execution* query){
         if(!ejecutar_instruccion(instruccion)){
             log_error(logger, "Error al ejecutar instrucción en PC %d de la query ID %d",
                       query->program_counter, query->query_id);
+            // Liberar locks en caso de error
+            limpiar_locks_query(query->query_id);
             liberar_instruccion(instruccion);
             break;
         }
@@ -551,6 +677,9 @@ void ciclo_de_instruccion(t_worker_query_execution* query){
 
             // Sincronizar páginas modificadas antes de cancelar
             sincronizar_todas_las_paginas_modificadas();
+
+            // Liberar todos los locks antes de cancelar
+            limpiar_locks_query(query->query_id);
 
             notificar_query_cancelada(query->query_id);
             cancelacion_pendiente = false;
@@ -693,7 +822,7 @@ bool solicitar_crear_archivo(char* archivo, char* tag, int query_id) {
     if (send_packet(socketStorage, packet)) {
         // Esperar respuesta del Storage
         t_packet* respuesta = malloc(sizeof(t_packet));
-        if (recv_packet(socketStorage, respuesta)) {
+        if (recv_packet_filtered(socketStorage, respuesta)) {
             if (respuesta->op_code == OK) {
                 log_debug(logger, "CREATE exitoso en Storage: %s:%s", archivo, tag);
                 exito = true;
@@ -747,7 +876,7 @@ bool solicitar_truncate_archivo(char* archivo, char* tag, int tamaño, int query
     if (send_packet(socketStorage, packet)) {
         // Esperar respuesta del Storage
         t_packet* respuesta = malloc(sizeof(t_packet));
-        if (recv_packet(socketStorage, respuesta)) {
+        if (recv_packet_filtered(socketStorage, respuesta)) {
             if (respuesta->op_code == OK) {
                 log_debug(logger, "TRUNCATE exitoso en Storage: %s:%s", archivo, tag);
                 exito = true;
@@ -799,7 +928,7 @@ char* solicitar_datos_storage(char* archivo, int direccion_base, int tamaño) {
     if (send_packet(socketStorage, packet)) {
         // Esperar respuesta del Storage
         t_packet* respuesta = malloc(sizeof(t_packet));
-        if (recv_packet(socketStorage, respuesta)) {
+        if (recv_packet_filtered(socketStorage, respuesta)) {
             if (respuesta->op_code == OK && respuesta->payload_size > 0) {
                 // El Storage devuelve los datos directamente en el payload
                 datos_resultado = malloc(respuesta->payload_size + 1);
@@ -855,32 +984,56 @@ char* solicitar_datos_read_storage(char* archivo, char* tag, int numero_bloque, 
     char* datos_resultado = NULL;
 
     if (send_packet(socketStorage, packet)) {
-        // Esperar respuesta del Storage
+        // Esperar respuesta del Storage con manejo de notificaciones push
         t_packet* respuesta = malloc(sizeof(t_packet));
+        bool respuesta_recibida = false;
+
+        // Recibir respuesta del Storage
+        log_debug(logger, "[READ DEBUG 1] Llamando recv_packet...");
         if (recv_packet(socketStorage, respuesta)) {
-            if (respuesta->op_code == OK && respuesta->payload_size > 0) {
-                // El Storage devuelve el bloque completo (128 bytes)
+            log_debug(logger, "[READ DEBUG 2] recv_packet exitoso, op_code: %d, payload_size: %zu",
+                     respuesta->op_code, respuesta->payload_size);
+            if (respuesta->op_code == STORAGE_LOCK_ACQUIRED) {
+                // Notificación push inesperada - ignorar y continuar esperando
+                log_warning(logger, "[PUSH FILTER] Ignorando notificación push STORAGE_LOCK_ACQUIRED durante READ");
+                if (respuesta->payload) free(respuesta->payload);
+                // Continue removido - recv_packet_filtered ya maneja esto
+            } else if (respuesta->op_code == OK && respuesta->payload_size > 0) {
+                // Respuesta correcta al READ
                 datos_resultado = malloc(respuesta->payload_size + 1);
                 memcpy(datos_resultado, respuesta->payload, respuesta->payload_size);
                 datos_resultado[respuesta->payload_size] = '\0';
 
                 log_debug(logger, "READ exitoso en Storage - bloque %d recibido (%zu bytes)",
                          numero_bloque, respuesta->payload_size);
+                respuesta_recibida = true;
             } else {
                 log_error(logger, "Error en READ - Storage respondió: %d", respuesta->op_code);
+                respuesta_recibida = true;
             }
-            free(respuesta->payload);
-            free(respuesta);
+
+            log_debug(logger, "[READ DEBUG 7] Liberando payload: %p", respuesta->payload);
+            if (respuesta->payload) free(respuesta->payload);
+            log_debug(logger, "[READ DEBUG 8] Payload liberado");
         } else {
-            log_error(logger, "Error al recibir respuesta de read del Storage");
-            free(respuesta);
+            log_error(logger, "[READ DEBUG ERROR] recv_packet falló");
         }
+
+        if (!respuesta_recibida) {
+            log_error(logger, "Error al recibir respuesta de read del Storage");
+        }
+
+        log_debug(logger, "[READ DEBUG 9] Liberando respuesta: %p", respuesta);
+        free(respuesta);
+        log_debug(logger, "[READ DEBUG 10] Respuesta liberada");
     } else {
         log_error(logger, "Error al enviar read al Storage");
     }
 
+    log_debug(logger, "[READ DEBUG 11] Liberando payload y packet");
     free(payload);
     destroy_packet(packet);
+    log_debug(logger, "[READ DEBUG 12] Función solicitar_datos_read_storage terminando, retornando: %p", datos_resultado);
     return datos_resultado;
 }
 
@@ -918,7 +1071,7 @@ bool notificar_escritura_storage(char* archivo, char* tag, int numero_bloque, ch
     if (send_packet(socketStorage, packet)) {
         // Esperar respuesta del Storage
         t_packet* respuesta = malloc(sizeof(t_packet));
-        if (recv_packet(socketStorage, respuesta)) {
+        if (recv_packet_filtered(socketStorage, respuesta)) {
             if (respuesta->op_code == OK) {
                 log_debug(logger, "WRITE exitoso en Storage: %s:%s", archivo, tag);
                 exito = true;
@@ -981,7 +1134,7 @@ bool solicitar_tag_archivo(char* archivo_origen, char* tag_origen, char* archivo
     if (send_packet(socketStorage, packet)) {
         // Esperar respuesta del Storage
         t_packet* respuesta = malloc(sizeof(t_packet));
-        if (recv_packet(socketStorage, respuesta)) {
+        if (recv_packet_filtered(socketStorage, respuesta)) {
             if (respuesta->op_code == OK) {
                 log_debug(logger, "TAG exitoso en Storage: %s:%s -> %s:%s",
                          archivo_origen, tag_origen, archivo_destino, tag_destino);
@@ -1040,7 +1193,7 @@ bool solicitar_flush_archivo(char* archivo, char* tag) {
     if (send_packet(socketStorage, packet)) {
         // Esperar respuesta del Storage
         t_packet* respuesta = malloc(sizeof(t_packet));
-        if (recv_packet(socketStorage, respuesta)) {
+        if (recv_packet_filtered(socketStorage, respuesta)) {
             if (respuesta->op_code == OK) {
                 log_debug(logger, "FLUSH exitoso en Storage: %s:%s", archivo, tag);
                 exito = true;
@@ -1098,7 +1251,7 @@ bool solicitar_commit_archivo(char* archivo, char* tag) {
     if (send_packet(socketStorage, packet)) {
         // Esperar respuesta del Storage
         t_packet* respuesta = malloc(sizeof(t_packet));
-        if (recv_packet(socketStorage, respuesta)) {
+        if (recv_packet_filtered(socketStorage, respuesta)) {
             if (respuesta->op_code == OK) {
                 log_debug(logger, "COMMIT exitoso en Storage: %s:%s", archivo, tag);
                 exito = true;
@@ -1156,7 +1309,7 @@ bool solicitar_delete_archivo(char* archivo, char* tag) {
     if (send_packet(socketStorage, packet)) {
         // Esperar respuesta del Storage
         t_packet* respuesta = malloc(sizeof(t_packet));
-        if (recv_packet(socketStorage, respuesta)) {
+        if (recv_packet_filtered(socketStorage, respuesta)) {
             if (respuesta->op_code == OK) {
                 log_debug(logger, "DELETE exitoso en Storage: %s:%s", archivo, tag);
                 exito = true;
@@ -1299,4 +1452,262 @@ bool notificar_desalojo_query(t_worker_query_execution* query){
     destroy_packet(packet);
 
     return exito;
+}
+
+// ==================== FUNCIONES DE FILETAG LOCKING ====================
+
+// ==================== FUNCIONES DE FILETAG LOCKING AUTOMÁTICO ====================
+
+/**
+ * @brief Inicializa el sistema de tracking de locks
+ */
+void inicializar_lock_tracker() {
+    if (!query_locks_tracker) {
+        query_locks_tracker = list_create();
+        log_debug(logger, "[LOCK TRACKER] Sistema de tracking de locks inicializado");
+    }
+}
+
+/**
+ * @brief Busca un lock en el tracker por archivo y tag
+ */
+t_query_lock_tracker* buscar_lock_tracker(const char* archivo, const char* tag, int query_id) {
+    if (!query_locks_tracker) return NULL;
+
+    for (int i = 0; i < list_size(query_locks_tracker); i++) {
+        t_query_lock_tracker* tracker = (t_query_lock_tracker*)list_get(query_locks_tracker, i);
+        if (tracker && tracker->query_id == query_id &&
+            strcmp(tracker->archivo, archivo) == 0 &&
+            strcmp(tracker->tag, tag) == 0) {
+            return tracker;
+        }
+    }
+    return NULL;
+}
+
+/**
+ * @brief Verifica si la query actual ya tiene lock sobre un FileTag
+ */
+bool query_tiene_lock(int query_id, const char* archivo, const char* tag) {
+    pthread_mutex_lock(&locks_tracker_mutex);
+    t_query_lock_tracker* tracker = buscar_lock_tracker(archivo, tag, query_id);
+    bool tiene_lock = (tracker != NULL && tracker->is_locked);
+    pthread_mutex_unlock(&locks_tracker_mutex);
+    return tiene_lock;
+}
+
+/**
+ * @brief Registra un lock adquirido en el tracker
+ */
+void registrar_lock_tracker(int query_id, const char* archivo, const char* tag) {
+    pthread_mutex_lock(&locks_tracker_mutex);
+
+    // Verificar si ya existe
+    if (!buscar_lock_tracker(archivo, tag, query_id)) {
+        t_query_lock_tracker* nuevo_tracker = malloc(sizeof(t_query_lock_tracker));
+        nuevo_tracker->archivo = string_duplicate((char*)archivo);
+        nuevo_tracker->tag = string_duplicate((char*)tag);
+        nuevo_tracker->query_id = query_id;
+        nuevo_tracker->is_locked = true;
+        nuevo_tracker->lock_acquired_time = time(NULL);
+
+        list_add(query_locks_tracker, nuevo_tracker);
+        log_debug(logger, "[LOCK TRACKER] Registrado lock %s:%s para query %d", archivo, tag, query_id);
+    }
+
+    pthread_mutex_unlock(&locks_tracker_mutex);
+}
+
+/**
+ * @brief Libera un lock específico y lo remueve del tracker
+ */
+void liberar_lock_especifico(int query_id, const char* archivo, const char* tag) {
+    pthread_mutex_lock(&locks_tracker_mutex);
+
+    if (!query_locks_tracker) {
+        pthread_mutex_unlock(&locks_tracker_mutex);
+        return;
+    }
+
+    // Buscar y remover el lock específico
+    for (int i = list_size(query_locks_tracker) - 1; i >= 0; i--) {
+        t_query_lock_tracker* tracker = (t_query_lock_tracker*)list_get(query_locks_tracker, i);
+        if (tracker && tracker->query_id == query_id &&
+            strcmp(tracker->archivo, archivo) == 0 &&
+            strcmp(tracker->tag, tag) == 0) {
+
+            // Liberar lock en Storage
+            liberar_lock_filetag(tracker->archivo, tracker->tag, query_id);
+
+            // Remover del tracker
+            list_remove(query_locks_tracker, i);
+            free(tracker->archivo);
+            free(tracker->tag);
+            free(tracker);
+
+            log_debug(logger, "[LOCK TRACKER] Liberado lock específico %s:%s para query %d", archivo, tag, query_id);
+            break;
+        }
+    }
+
+    pthread_mutex_unlock(&locks_tracker_mutex);
+}
+
+/**
+ * @brief Limpia todos los locks de una query
+ */
+void limpiar_locks_query(int query_id) {
+    pthread_mutex_lock(&locks_tracker_mutex);
+
+    if (!query_locks_tracker) {
+        pthread_mutex_unlock(&locks_tracker_mutex);
+        return;
+    }
+
+    // Iterar hacia atrás para remover de forma segura
+    for (int i = list_size(query_locks_tracker) - 1; i >= 0; i--) {
+        t_query_lock_tracker* tracker = (t_query_lock_tracker*)list_get(query_locks_tracker, i);
+        if (tracker && tracker->query_id == query_id) {
+            // Liberar lock en Storage
+            liberar_lock_filetag(tracker->archivo, tracker->tag, query_id);
+
+            // Remover del tracker
+            list_remove(query_locks_tracker, i);
+            free(tracker->archivo);
+            free(tracker->tag);
+            free(tracker);
+
+            log_debug(logger, "[LOCK TRACKER] Liberado y removido lock para query %d", query_id);
+        }
+    }
+
+    pthread_mutex_unlock(&locks_tracker_mutex);
+}/**
+ * @brief Adquiere automáticamente un lock si es necesario
+ */
+bool auto_adquirir_lock_si_necesario(const char* archivo, const char* tag, int query_id) {
+    // Verificar si ya tenemos el lock
+    if (query_tiene_lock(query_id, archivo, tag)) {
+        log_debug(logger, "[AUTO LOCK] Query %d ya posee lock sobre %s:%s", query_id, archivo, tag);
+        return true;
+    }
+
+    log_info(logger, "[AUTO LOCK] Solicitando lock automático sobre %s:%s para query %d", archivo, tag, query_id);
+
+    // Intentar adquirir lock
+    if (solicitar_lock_filetag((char*)archivo, (char*)tag, query_id)) {
+        registrar_lock_tracker(query_id, archivo, tag);
+        return true;
+    } else {
+        log_warning(logger, "[AUTO LOCK] No se pudo adquirir lock sobre %s:%s para query %d", archivo, tag, query_id);
+        return false;
+    }
+}
+
+bool solicitar_lock_filetag(char* archivo, char* tag, int query_id) {
+    extern int socketStorage;
+
+    if (!archivo || !tag) {
+        log_error(logger, "[LOCK REQUEST] Parámetros inválidos para lock de FileTag");
+        return false;
+    }
+
+    log_debug(logger, "[LOCK REQUEST] Solicitando lock sobre %s:%s para query %d", archivo, tag, query_id);
+
+    // Crear estructura de solicitud de lock
+    t_storage_filetag_lock_request lock_request;
+    lock_request.query_id = query_id;
+    lock_request.archivo = archivo;
+    lock_request.tag = tag;
+
+    // Serializar la solicitud
+    char* payload;
+    size_t payload_size;
+    serialize_storage_filetag_lock_request(&lock_request, &payload, &payload_size);
+
+    // Crear y enviar packet
+    t_packet* packet = create_packet(STORAGE_LOCK_FILETAG, payload_size, payload, NULL);
+
+    bool lock_acquired = false;
+
+    if (send_packet(socketStorage, packet)) {
+        // Esperar respuesta síncrona del Storage (bloquea hasta obtener el lock)
+        t_packet* respuesta = malloc(sizeof(t_packet));
+
+        if (recv_packet(socketStorage, respuesta)) {
+            if (respuesta->op_code == STORAGE_LOCK_ACQUIRED) {
+                log_info(logger, "[LOCK REQUEST] Lock adquirido sobre %s:%s para query %d", archivo, tag, query_id);
+                lock_acquired = true;
+            } else {
+                log_error(logger, "[LOCK REQUEST] Error al adquirir lock sobre %s:%s - Storage respondió: %d",
+                         archivo, tag, respuesta->op_code);
+                lock_acquired = false;
+            }
+            if (respuesta->payload) free(respuesta->payload);
+        } else {
+            log_error(logger, "[LOCK REQUEST] Error al recibir respuesta del Storage para %s:%s", archivo, tag);
+        }
+
+        free(respuesta);
+    } else {
+        log_error(logger, "[LOCK REQUEST] Error al enviar solicitud de lock al Storage");
+    }
+
+    free(payload);
+    destroy_packet(packet);
+
+    return lock_acquired;
+}
+
+bool liberar_lock_filetag(char* archivo, char* tag, int query_id) {
+    extern int socketStorage;
+
+    if (!archivo || !tag) {
+        log_error(logger, "[UNLOCK REQUEST] Parámetros inválidos para unlock de FileTag");
+        return false;
+    }
+
+    log_debug(logger, "[UNLOCK REQUEST] Liberando lock sobre %s:%s para query %d", archivo, tag, query_id);
+
+    // Crear estructura de solicitud de unlock
+    t_storage_filetag_lock_request unlock_request;
+    unlock_request.query_id = query_id;
+    unlock_request.archivo = archivo;
+    unlock_request.tag = tag;
+
+    // Serializar la solicitud
+    char* payload;
+    size_t payload_size;
+    serialize_storage_filetag_lock_request(&unlock_request, &payload, &payload_size);
+
+    // Crear y enviar packet
+    t_packet* packet = create_packet(STORAGE_UNLOCK_FILETAG, payload_size, payload, NULL);
+
+    bool unlock_success = false;
+
+    if (send_packet(socketStorage, packet)) {
+        // Esperar respuesta del Storage
+        t_packet* respuesta = malloc(sizeof(t_packet));
+        if (recv_packet(socketStorage, respuesta)) {
+            if (respuesta->op_code == OK) {
+                log_info(logger, "[UNLOCK REQUEST] Lock liberado sobre %s:%s para query %d", archivo, tag, query_id);
+                unlock_success = true;
+            } else {
+                log_error(logger, "[UNLOCK REQUEST] Error al liberar lock sobre %s:%s: %d", archivo, tag, respuesta->op_code);
+                unlock_success = false;
+            }
+            if (respuesta->payload) free(respuesta->payload);
+            free(respuesta);
+        } else {
+            log_error(logger, "[UNLOCK REQUEST] Error al recibir respuesta del Storage");
+            free(respuesta);
+        }
+    } else {
+        log_error(logger, "[UNLOCK REQUEST] Error al enviar solicitud de unlock al Storage");
+    }
+
+    free(payload);
+    destroy_packet(packet);
+
+    return unlock_success;
 }

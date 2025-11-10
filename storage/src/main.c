@@ -285,6 +285,9 @@ int main(int argc, char* argv[])
 
     log_info(logger, "Estructuras FS inicializadas correctamente");
 
+    // Inicializar sistema de FileTag locks
+    inicializar_sistema_locks();
+
     // Iniciar servidor y aceptar conexiones
     iniciarConexiones();
     while(server_escuchar("Servidor Storage"));

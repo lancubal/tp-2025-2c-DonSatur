@@ -12,6 +12,352 @@ int storageSocket = -1;
 int workers_conectados = 0;
 pthread_mutex_t workers_mutex = PTHREAD_MUTEX_INITIALIZER;
 
+// Variables globales para sistema de FileTag locks
+t_list* active_filetag_locks = NULL;
+pthread_mutex_t locks_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+// Variables globales para mapeo de Workers
+typedef struct {
+    int worker_id;
+    int socket_storage;
+} t_worker_connection;
+
+t_list* worker_connections = NULL;
+pthread_mutex_t worker_connections_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+// ==================== FUNCIONES DE MANEJO DE FILETAG LOCKS ====================
+
+/**
+ * @brief Inicializa el sistema de locks de FileTags
+ */
+void inicializar_sistema_locks() {
+    if (active_filetag_locks == NULL) {
+        active_filetag_locks = list_create();
+        log_info(logger, "Sistema de FileTag locks inicializado");
+    }
+}
+
+/**
+ * @brief Inicializa el sistema de conexiones de Workers
+ */
+void inicializar_sistema_workers() {
+    if (worker_connections == NULL) {
+        worker_connections = list_create();
+        log_info(logger, "Sistema de conexiones de Workers inicializado");
+    }
+}
+
+/**
+ * @brief Registra una nueva conexión de Worker
+ */
+void registrar_worker_connection(int worker_id, int socket_storage) {
+    pthread_mutex_lock(&worker_connections_mutex);
+
+    inicializar_sistema_workers();
+
+    t_worker_connection* new_connection = malloc(sizeof(t_worker_connection));
+    new_connection->worker_id = worker_id;
+    new_connection->socket_storage = socket_storage;
+
+    list_add(worker_connections, new_connection);
+
+    log_info(logger, "[WORKER CONNECTION] Worker %d registrado con socket %d", worker_id, socket_storage);
+
+    pthread_mutex_unlock(&worker_connections_mutex);
+}
+
+/**
+ * @brief Busca el socket de Storage correspondiente a un Worker ID
+ */
+int buscar_worker_socket(int worker_id) {
+    pthread_mutex_lock(&worker_connections_mutex);
+
+    if (!worker_connections) {
+        pthread_mutex_unlock(&worker_connections_mutex);
+        return -1;
+    }
+
+    for (int i = 0; i < list_size(worker_connections); i++) {
+        t_worker_connection* connection = (t_worker_connection*)list_get(worker_connections, i);
+        if (connection && connection->worker_id == worker_id) {
+            int socket = connection->socket_storage;
+            pthread_mutex_unlock(&worker_connections_mutex);
+            return socket;
+        }
+    }
+
+    pthread_mutex_unlock(&worker_connections_mutex);
+    return -1;
+}
+
+/**
+ * @brief Busca el Worker ID correspondiente a un socket de Storage
+ */
+int buscar_worker_id_por_socket(int socket_storage) {
+    pthread_mutex_lock(&worker_connections_mutex);
+
+    if (!worker_connections) {
+        pthread_mutex_unlock(&worker_connections_mutex);
+        return -1;
+    }
+
+    for (int i = 0; i < list_size(worker_connections); i++) {
+        t_worker_connection* connection = (t_worker_connection*)list_get(worker_connections, i);
+        if (connection && connection->socket_storage == socket_storage) {
+            int worker_id = connection->worker_id;
+            pthread_mutex_unlock(&worker_connections_mutex);
+            return worker_id;
+        }
+    }
+
+    pthread_mutex_unlock(&worker_connections_mutex);
+    return -1;
+}
+
+/**
+ * @brief Elimina el registro de una conexión de Worker
+ */
+void desregistrar_worker_connection(int socket_storage) {
+    pthread_mutex_lock(&worker_connections_mutex);
+
+    if (!worker_connections) {
+        pthread_mutex_unlock(&worker_connections_mutex);
+        return;
+    }
+
+    for (int i = list_size(worker_connections) - 1; i >= 0; i--) {
+        t_worker_connection* connection = (t_worker_connection*)list_get(worker_connections, i);
+        if (connection && connection->socket_storage == socket_storage) {
+            log_info(logger, "[WORKER CONNECTION] Worker %d desregistrado (socket %d)", connection->worker_id, socket_storage);
+            list_remove(worker_connections, i);
+            free(connection);
+            break;
+        }
+    }
+
+    pthread_mutex_unlock(&worker_connections_mutex);
+}
+
+/**
+ * @brief Busca un lock existente para un FileTag específico
+ */
+static t_filetag_lock* buscar_lock(const char* archivo, const char* tag) {
+    if (!active_filetag_locks) return NULL;
+
+    for (int i = 0; i < list_size(active_filetag_locks); i++) {
+        t_filetag_lock* lock = (t_filetag_lock*)list_get(active_filetag_locks, i);
+        if (lock && strcmp(lock->archivo, archivo) == 0 && strcmp(lock->tag, tag) == 0) {
+            return lock;
+        }
+    }
+    return NULL;
+}
+
+/**
+ * @brief Intenta adquirir un lock sobre un FileTag
+ */
+bool adquirir_filetag_lock(int query_id, const char* archivo, const char* tag, int client_socket, int worker_id) {
+    pthread_mutex_lock(&locks_mutex);
+
+    // Verificar si ya existe un lock para este FileTag
+    t_filetag_lock* existing_lock = buscar_lock(archivo, tag);
+
+    if (existing_lock) {
+        if (existing_lock->owner_query_id == query_id) {
+            // La misma query ya tiene el lock
+            log_debug(logger, "[LOCK] Query %d ya posee lock sobre %s:%s", query_id, archivo, tag);
+            pthread_mutex_unlock(&locks_mutex);
+            return true;
+        } else {
+            // Otro query tiene el lock - agregar a lista de waiters y bloquear
+            t_lock_waiter* waiter = malloc(sizeof(t_lock_waiter));
+            waiter->query_id = query_id;
+            waiter->worker_id = worker_id;
+            waiter->client_socket = client_socket;
+            waiter->wait_start_time = time(NULL);
+
+            if (!existing_lock->waiters) {
+                existing_lock->waiters = list_create();
+            }
+            list_add(existing_lock->waiters, waiter);
+
+            log_info(logger, "[LOCK] Query %d (Worker %d) esperando lock sobre %s:%s (poseído por query %d)",
+                     query_id, worker_id, archivo, tag, existing_lock->owner_query_id);
+
+            // Liberar el mutex antes de bloquear en el semáforo
+            pthread_mutex_unlock(&locks_mutex);
+
+            // Bloquear esperando a que se libere el lock
+            log_debug(logger, "[LOCK WAIT] Query %d esperando en semáforo para %s:%s", query_id, archivo, tag);
+            sem_wait(&existing_lock->wait_semaphore);
+
+            // Cuando el semáforo se libera, el lock ya fue transferido a esta query
+            log_info(logger, "[LOCK ACQUIRED] Query %d despertó y ahora posee lock sobre %s:%s",
+                     query_id, archivo, tag);
+            return true;
+        }
+    }
+
+    // Crear nuevo lock
+    t_filetag_lock* new_lock = malloc(sizeof(t_filetag_lock));
+    new_lock->archivo = string_duplicate((char*)archivo);
+    new_lock->tag = string_duplicate((char*)tag);
+    new_lock->owner_query_id = query_id;
+    new_lock->is_locked = true;
+    new_lock->lock_time = time(NULL);
+    new_lock->waiters = list_create();  // Lista vacía de waiters
+
+    // Inicializar semáforo con valor 0 (bloqueado hasta que se libere)
+    if (sem_init(&new_lock->wait_semaphore, 0, 0) == -1) {
+        log_error(logger, "[LOCK] Error inicializando semáforo para %s:%s", archivo, tag);
+        free(new_lock->archivo);
+        free(new_lock->tag);
+        list_destroy(new_lock->waiters);
+        free(new_lock);
+        pthread_mutex_unlock(&locks_mutex);
+        return false;
+    }
+
+    list_add(active_filetag_locks, new_lock);
+
+    log_info(logger, "[LOCK] Lock adquirido sobre %s:%s por query %d", archivo, tag, query_id);
+
+    pthread_mutex_unlock(&locks_mutex);
+    return true;
+}
+
+/**
+ * @brief Libera un lock sobre un FileTag y notifica al siguiente waiter
+ */
+bool liberar_filetag_lock(int query_id, const char* archivo, const char* tag) {
+    pthread_mutex_lock(&locks_mutex);
+
+    // Buscar el lock existente
+    t_filetag_lock* existing_lock = buscar_lock(archivo, tag);
+
+    if (!existing_lock) {
+        log_warning(logger, "[UNLOCK] No existe lock para %s:%s", archivo, tag);
+        pthread_mutex_unlock(&locks_mutex);
+        return false;
+    }
+
+    if (existing_lock->owner_query_id != query_id) {
+        log_error(logger, "[UNLOCK] Query %d intenta liberar lock de %s:%s poseído por query %d",
+                 query_id, archivo, tag, existing_lock->owner_query_id);
+        pthread_mutex_unlock(&locks_mutex);
+        return false;
+    }
+
+    log_info(logger, "[UNLOCK] Liberando lock sobre %s:%s por query %d", archivo, tag, query_id);
+
+    // Verificar si hay waiters
+    if (existing_lock->waiters && !list_is_empty(existing_lock->waiters)) {
+        // Tomar el primer waiter de la lista (FIFO)
+        t_lock_waiter* next_waiter = (t_lock_waiter*)list_remove(existing_lock->waiters, 0);
+
+        log_info(logger, "[UNLOCK] Transfiriendo lock de query %d a query %d (Worker %d) para %s:%s",
+                query_id, next_waiter->query_id, next_waiter->worker_id, archivo, tag);
+
+        // Transferir ownership directamente al siguiente waiter
+        existing_lock->owner_query_id = next_waiter->query_id;
+        existing_lock->lock_time = time(NULL);
+        existing_lock->is_locked = true;
+
+        // Liberar el semáforo para despertar al worker que ahora tiene el lock
+        if (sem_post(&existing_lock->wait_semaphore) == -1) {
+            log_error(logger, "[UNLOCK] Error al liberar semáforo para %s:%s", archivo, tag);
+        } else {
+            log_debug(logger, "[UNLOCK] Semáforo liberado para query %d sobre %s:%s",
+                     next_waiter->query_id, archivo, tag);
+        }
+
+        free(next_waiter);
+        pthread_mutex_unlock(&locks_mutex);
+        return true;
+    } else {
+        // No hay waiters, eliminar completamente el lock
+        bool removed = list_remove_element(active_filetag_locks, existing_lock);
+        if (removed) {
+            log_info(logger, "[UNLOCK] Lock completamente liberado para %s:%s", archivo, tag);
+
+            // Destruir el semáforo
+            if (sem_destroy(&existing_lock->wait_semaphore) == -1) {
+                log_warning(logger, "[UNLOCK] Error al destruir semáforo para %s:%s", archivo, tag);
+            }
+
+            free(existing_lock->archivo);
+            free(existing_lock->tag);
+            list_destroy(existing_lock->waiters);
+            free(existing_lock);
+        }
+
+        pthread_mutex_unlock(&locks_mutex);
+        return removed;
+    }
+}
+
+/**
+ * @brief Libera todos los locks poseídos por una query específica
+ */
+void liberar_locks_de_query(int query_id) {
+    pthread_mutex_lock(&locks_mutex);
+
+    if (!active_filetag_locks) {
+        pthread_mutex_unlock(&locks_mutex);
+        return;
+    }
+
+    int locks_liberados = 0;
+
+    // Iterar hacia atrás para poder remover elementos de forma segura
+    for (int i = list_size(active_filetag_locks) - 1; i >= 0; i--) {
+        t_filetag_lock* lock = (t_filetag_lock*)list_get(active_filetag_locks, i);
+        if (lock && lock->owner_query_id == query_id) {
+            log_info(logger, "[CLEANUP] Liberando lock órfano %s:%s de query %d",
+                    lock->archivo, lock->tag, query_id);
+            list_remove(active_filetag_locks, i);
+            free(lock->archivo);
+            free(lock->tag);
+            free(lock);
+            locks_liberados++;
+        }
+    }
+
+    if (locks_liberados > 0) {
+        log_info(logger, "[CLEANUP] %d locks liberados para query %d", locks_liberados, query_id);
+    }
+
+    pthread_mutex_unlock(&locks_mutex);
+}
+
+/**
+ * @brief Verifica si una query tiene permisos para acceder a un FileTag
+ */
+bool verificar_permisos_filetag(int query_id, const char* archivo, const char* tag) {
+    pthread_mutex_lock(&locks_mutex);
+
+    t_filetag_lock* existing_lock = buscar_lock(archivo, tag);
+
+    if (!existing_lock) {
+        // No hay lock, acceso denegado
+        log_warning(logger, "[PERMISOS] Query %d intenta acceder %s:%s sin lock", query_id, archivo, tag);
+        pthread_mutex_unlock(&locks_mutex);
+        return false;
+    }
+
+    bool tiene_permisos = (existing_lock->owner_query_id == query_id);
+
+    if (!tiene_permisos) {
+        log_warning(logger, "[PERMISOS] Query %d intenta acceder %s:%s poseído por query %d",
+                   query_id, archivo, tag, existing_lock->owner_query_id);
+    }
+
+    pthread_mutex_unlock(&locks_mutex);
+    return tiene_permisos;
+}
+
+
+
 // Función para manejar la creación de archivos
 storage_error_t manejar_storage_create(int query_id, const char* archivo, const char* tag) {
     if (!archivo || !tag) {
@@ -159,6 +505,13 @@ storage_error_t manejar_storage_write(int query_id, const char* archivo, const c
     log_debug(logger, "[MANEJAR STORAGE WRITE] Escribiendo en %s:%s bloque:%d",
              archivo, tag, numero_bloque);
 
+    // Verificar que la query tiene permisos (lock) sobre el FileTag
+    if (!verificar_permisos_filetag(query_id, archivo, tag)) {
+        storage_log_error(logger, STORAGE_ERROR_OPERACION_NO_PERMITIDA,
+                        string_from_format("Query %d no tiene lock sobre %s:%s", query_id, archivo, tag));
+        return STORAGE_ERROR_OPERACION_NO_PERMITIDA;
+    }
+
     if (numero_bloque < 0) {
         storage_log_error(logger, STORAGE_ERROR_ESCRITURA_FUERA_LIMITE,
                         string_from_format("Número de bloque inválido: %d", numero_bloque));
@@ -253,6 +606,13 @@ storage_error_t manejar_storage_read(int query_id, const char* archivo, const ch
     *datos_output = NULL;
 
     log_debug(logger, "[MANEJAR STORAGE READ] Leyendo %s:%s bloque:%d", archivo, tag, numero_bloque);
+
+    // Verificar que la query tiene permisos (lock) sobre el FileTag
+    if (!verificar_permisos_filetag(query_id, archivo, tag)) {
+        storage_log_error(logger, STORAGE_ERROR_OPERACION_NO_PERMITIDA,
+                        string_from_format("Query %d no tiene lock sobre %s:%s", query_id, archivo, tag));
+        return STORAGE_ERROR_OPERACION_NO_PERMITIDA;
+    }
 
     // Verificar que el archivo:tag existe
     if (!existe_tag(archivo, tag)) {
@@ -431,6 +791,35 @@ void procesar_conexion(void *void_args)
             destroy_packet(response_packet);
             break;
         }
+        case STORAGE_WORKER_HANDSHAKE:
+        {
+            // Deserializar worker ID del payload
+            int worker_id;
+            memcpy(&worker_id, packet->payload, sizeof(int));
+
+            log_info(logger, "[WORKER HANDSHAKE] Worker %d conectando en socket %d", worker_id, cliente_socket);
+
+            // Registrar la conexión del Worker
+            registrar_worker_connection(worker_id, cliente_socket);
+
+            // Preparar respuesta con el tamaño de bloque
+            t_storage_handshake_response response;
+            response.block_size = fs_superblock->block_size;
+
+            // Serializar la respuesta
+            char* serialized_data;
+            size_t serialized_size;
+            serialize_storage_handshake_response(&response, &serialized_data, &serialized_size);
+
+            // Enviar respuesta
+            t_packet* response_packet = create_packet(OK, serialized_size, serialized_data, NULL);
+            send_packet(cliente_socket, response_packet);
+
+            // Limpiar memoria
+            free(serialized_data);
+            destroy_packet(response_packet);
+            break;
+        }
         case STORAGE_CREATE:
         {
             log_debug(logger, "Recibido STORAGE_CREATE");
@@ -539,7 +928,11 @@ void procesar_conexion(void *void_args)
 
             // Enviar respuesta
             if (read_error == STORAGE_SUCCESS && datos_leidos) {
-                size_t data_len = strlen(datos_leidos);
+                // Usar el tamaño del bloque completo en lugar de strlen
+                extern superblock_t* fs_superblock;
+                size_t data_len = fs_superblock ? fs_superblock->block_size : 256;
+
+                log_debug(logger, "[STORAGE READ] Enviando bloque completo de %zu bytes (no solo strlen)", data_len);
                 t_packet* response = create_packet(OK, data_len, datos_leidos, NULL);
                 send_packet(cliente_socket, response);
                 destroy_packet(response);
@@ -665,9 +1058,89 @@ void procesar_conexion(void *void_args)
 
             break;
         }
+
+        case STORAGE_LOCK_FILETAG:
+        {
+            log_debug(logger, "Recibido STORAGE_LOCK_FILETAG");
+
+            // Deserializar la solicitud de lock
+            t_storage_filetag_lock_request lock_request;
+            deserialize_storage_filetag_lock_request((char*)packet->payload, packet->payload_size, &lock_request);
+
+            // Obtener el worker_id a partir del socket
+            int worker_id = buscar_worker_id_por_socket(cliente_socket);
+            if (worker_id == -1) {
+                log_error(logger, "[STORAGE LOCK] No se encontró Worker ID para socket %d", cliente_socket);
+                // Usar worker_id = 0 como fallback
+                worker_id = 0;
+            }
+
+            // Adquirir el lock (bloquea hasta que esté disponible)
+            log_info(logger, "[STORAGE LOCK] Solicitando lock para %s:%s por query %d (Worker %d)",
+                    lock_request.archivo, lock_request.tag, lock_request.query_id, worker_id);
+
+            bool lock_acquired = adquirir_filetag_lock(lock_request.query_id, lock_request.archivo, lock_request.tag, cliente_socket, worker_id);
+
+            // Con semáforos, adquirir_filetag_lock bloquea hasta conseguir el lock
+            if (lock_acquired) {
+                t_packet* response = create_packet(STORAGE_LOCK_ACQUIRED, 0, NULL, NULL);
+                send_packet(cliente_socket, response);
+                destroy_packet(response);
+                log_info(logger, "[STORAGE LOCK] Lock adquirido para %s:%s por query %d (Worker %d)",
+                        lock_request.archivo, lock_request.tag, lock_request.query_id, worker_id);
+            } else {
+                // Error al adquirir lock
+                t_packet* response = create_packet(ERROR_OP, 0, NULL, NULL);
+                send_packet(cliente_socket, response);
+                destroy_packet(response);
+                log_error(logger, "[STORAGE LOCK] Error al adquirir lock para %s:%s por query %d",
+                        lock_request.archivo, lock_request.tag, lock_request.query_id);
+            }
+
+            // Liberar memoria
+            if (lock_request.archivo) free(lock_request.archivo);
+            if (lock_request.tag) free(lock_request.tag);
+
+            break;
+        }
+
+        case STORAGE_UNLOCK_FILETAG:
+        {
+            log_debug(logger, "Recibido STORAGE_UNLOCK_FILETAG");
+
+            // Deserializar la solicitud de unlock
+            t_storage_filetag_lock_request unlock_request;
+            deserialize_storage_filetag_lock_request((char*)packet->payload, packet->payload_size, &unlock_request);
+
+            // Liberar el lock
+            bool unlock_success = liberar_filetag_lock(unlock_request.query_id, unlock_request.archivo, unlock_request.tag);
+
+            // Preparar respuesta
+            if (unlock_success) {
+                t_packet* response = create_packet(OK, 0, NULL, NULL);
+                send_packet(cliente_socket, response);
+                destroy_packet(response);
+                log_info(logger, "[STORAGE UNLOCK] Lock liberado para %s:%s por query %d",
+                        unlock_request.archivo, unlock_request.tag, unlock_request.query_id);
+            } else {
+                t_packet* response = create_packet(ERROR_OP, 0, NULL, NULL);
+                send_packet(cliente_socket, response);
+                destroy_packet(response);
+                log_warning(logger, "[STORAGE UNLOCK] Fallo al liberar lock para %s:%s por query %d",
+                           unlock_request.archivo, unlock_request.tag, unlock_request.query_id);
+            }
+
+            // Liberar memoria
+            if (unlock_request.archivo) free(unlock_request.archivo);
+            if (unlock_request.tag) free(unlock_request.tag);
+
+            break;
+        }
         // Errores
         case ERROR_OP:
             log_debug(logger, "Cliente desconectado de %s...", server_name);
+            // Limpiar registro de Worker si existe
+            desregistrar_worker_connection(cliente_socket);
             return;
         default:
             log_error(logger, "Algo anduvo mal en el server de %s", server_name);
@@ -677,6 +1150,8 @@ void procesar_conexion(void *void_args)
     }
 
     log_debug(logger, "El cliente se desconecto de %s server", server_name);
+    // Limpiar registro de Worker si existe al desconectarse
+    desregistrar_worker_connection(cliente_socket);
 }
 
 /**

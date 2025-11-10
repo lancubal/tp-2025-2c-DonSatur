@@ -9,6 +9,7 @@ const char* STORAGE_ERROR_MESSAGES[] = {
     [STORAGE_ERROR_FILE_TAG_PREEXISTENTE] = "El File:Tag especificado ya existe",
     [STORAGE_ERROR_ESPACIO_INSUFICIENTE] = "No hay espacio suficiente para asignar un nuevo bloque físico",
     [STORAGE_ERROR_ESCRITURA_NO_PERMITIDA] = "No se puede escribir en un File:Tag en estado COMMITED",
+    [STORAGE_ERROR_OPERACION_NO_PERMITIDA] = "Operación no permitida sin lock sobre el File:Tag",
     [STORAGE_ERROR_LECTURA_FUERA_LIMITE] = "Intento de lectura fuera del límite del File:Tag",
     [STORAGE_ERROR_ESCRITURA_FUERA_LIMITE] = "Intento de escritura fuera del límite del File:Tag",
     [STORAGE_ERROR_PARAMETROS_INVALIDOS] = "Parámetros inválidos en la operación",
