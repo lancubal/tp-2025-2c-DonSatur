@@ -681,9 +681,6 @@ Query_1 libera lock "archivo1:tag1"
 # Test básico de locks
 ./test_basic_locks.sh
 
-# Test de operaciones básicas
-./test_handshake.sh
-
 # Test de queries individuales
 ./launch_single.sh test_query.txt 1
 ```
@@ -806,7 +803,6 @@ git push origin entrega-final
 ./clear_logs.sh && ./build.sh
 
 # Test básico
-./test_handshake.sh
 ./test_basic_locks.sh
 
 # Test de concurrencia
