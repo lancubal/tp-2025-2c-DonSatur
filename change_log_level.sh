@@ -82,7 +82,7 @@ change_log_level() {
 
     # Verificar si el archivo tiene LOG_LEVEL
     if ! grep -q "^LOG_LEVEL=" "$full_path"; then
-        echo -e "${YELLOW}⚠ Sin LOG_LEVEL: $file${NC}"
+        echo -e "${YELLOW}Sin LOG_LEVEL: $file${NC}"
         return 1
     fi
 
