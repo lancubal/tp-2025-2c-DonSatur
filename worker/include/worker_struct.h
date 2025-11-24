@@ -18,7 +18,7 @@
 #include "worker_config.h"
 #include "worker_conexion.h"
 
-typedef struct tabla_pagina {
+typedef struct {
     int frame;                      // marco en donde se encuentra la pagina
     bool bit_de_Presencia;          // 1 si esta en memoria
     bool bit_de_Modificacion;       // 1 si fue escrita/modificada

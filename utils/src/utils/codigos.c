@@ -29,12 +29,6 @@ const char *op_code_to_string(OP_CODES op_code)
         return "STORAGE_FLUSH";
     case STORAGE_DELETE:
         return "STORAGE_DELETE";
-    case STORAGE_LOCK_FILETAG:
-        return "STORAGE_LOCK_FILETAG";
-    case STORAGE_UNLOCK_FILETAG:
-        return "STORAGE_UNLOCK_FILETAG";
-    case STORAGE_LOCK_ACQUIRED:
-        return "STORAGE_LOCK_ACQUIRED";
     case QUERY_HANDSHAKE:
         return "QUERY_HANDSHAKE";
     case QUERY_RESULT:

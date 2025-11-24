@@ -15,9 +15,6 @@ typedef enum
     STORAGE_COMMIT = 206,       // Commit archivo
     STORAGE_FLUSH = 207,        // Flush archivo
     STORAGE_DELETE = 208,       // Eliminar archivo
-    STORAGE_LOCK_FILETAG = 209,    // Solicitar lock exclusivo sobre FileTag
-    STORAGE_UNLOCK_FILETAG = 210,  // Liberar lock sobre FileTag
-    STORAGE_LOCK_ACQUIRED = 211,   // Confirmación de lock adquirido
     // QUERY
     QUERY_HANDSHAKE = 300,      // Se conecta una Query al master
     QUERY_RESULT = 301,        // Resultado/información leída de la query

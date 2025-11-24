@@ -6,13 +6,11 @@
 ## TODOs y Pendientes
 
 ### Críticos
-- [ ] **Desalojo de Workers con Locks**: ¿Qué sucede cuando se desaloja un worker que está bloqueado esperando un lock?
-- [ ] **Mejorar el Sistema de Locks**
+- [ ] **Pruebas Oficiales**: Validar las pruebas
 ### Importantes
 - [ ] **Validación de Resultados**
 - [ ] **Warnings de Compilación**: Resolver warnings en storage_errors.c (typedef no utilizado) y worker_struct.c (función no utilizada).
 - [ ] **Error Handshake Worker**: Resolver error "Código de operación desconocido: 213" durante el handshake Worker-Storage.
-- [ ] **Pruebas Oficiales**: Validar cuando la cátedra publique las pruebas oficiales.
 
 ---
 
@@ -25,14 +23,14 @@ El sistema implementa una plataforma distribuida para procesamiento de queries s
 Query Control ←→ Master ←→ Worker ←→ Storage
       ↑                      ↑         ↑
    Consultas              Ejecución   FileSystem
-                         + Memoria    + Locks
+                         + Memoria
 ```
 
 ### Flujo de Ejecución
 1. **Query Control** envía consulta al **Master** con prioridad
 2. **Master** planifica y asigna consulta a **Worker** disponible
 3. **Worker** ejecuta instrucciones, accede a **Storage** y gestiona memoria interna
-4. **Storage** maneja filesystem distribuido con deduplicación y concurrencia
+4. **Storage** maneja filesystem distribuido con deduplicación
 5. **Worker** retorna resultados al **Master**, que los envía al **Query Control**
 
 ---
@@ -79,9 +77,6 @@ cd query_control && ./bin/query_control query.config query_usuarios.txt 1
 # Ejecutar queries concurrentes
 ./launch_dual.sh query_A.txt query_B.txt 1 2
 
-# Tests de concurrencia
-./test_concurrent_locks.sh
-./test_basic_locks.sh
 
 # Limpieza
 ./clear_logs.sh
@@ -117,13 +112,13 @@ tp-2025-2c-DonSatur/
 
 #### Storage (`/storage/src/`)
 - **`main.c`**: Inicialización del filesystem
-- **`storage_conexion.c`**: **Manejo de conexiones y sistema de locks**
+- **`storage_conexion.c`**: **Manejo de conexiones de Workers**
 - **`storage_filesystem.c`**: Operaciones del filesystem (CREATE, READ, WRITE, etc.)
 - **`storage_utils.c`**: Utilidades (bitmap, hash index, metadata)
 
 #### Worker (`/worker/src/`)
 - **`main.c`**: Conexión a Master y Storage
-- **`ciclo_de_instruccion.c`**: **Intérprete de queries y locks automáticos**
+- **`ciclo_de_instruccion.c`**: **Intérprete de queries**
 - **`worker_memoria.c`**: Gestión de memoria interna y paginación
 - **`worker_conexion.c`**: Comunicación con Master/Storage
 
@@ -233,7 +228,6 @@ Ejecutor de queries con memoria interna paginada y comunicación con Storage.
 ### Características Implementadas
 - **Query Interpreter**: Parsing y ejecución de todas las instrucciones
 - **Memoria Interna**: Paginación simple a demanda con LRU/CLOCK-M
-- **Locks Automáticos**: Sistema de locks automático por File:Tag con semáforos
 - **Algoritmos de Reemplazo**: LRU y CLOCK-M para páginas
 
 ### Parámetros de Ejecución
@@ -273,57 +267,6 @@ DELETE <ARCHIVO>:<TAG>                              # Eliminar tag
 END                                                 # Finalizar query
 ```
 
-### Sistema de Locks Automático
-
-#### Funcionamiento
-- **Automático**: Se adquiere lock antes de cualquier operación sobre File:Tag
-- **Semáforos**: Bloqueo por `sem_wait()` hasta que el lock esté disponible
-- **FIFO**: Transferencia de locks en orden de llegada
-
-#### Flujo de Lock
-```c
-// Antes de cada operación
-if (!posee_lock(file, tag)) {
-    solicitar_lock_automatico(file, tag);  // Puede bloquear con semáforos
-}
-ejecutar_operacion(file, tag);
-
-// Al finalizar query o cambiar File:Tag
-liberar_locks_automaticamente();
-```
-
-#### Implementación con Semáforos
-```c
-// En Storage
-typedef struct {
-    char* archivo;
-    char* tag;
-    int owner_query_id;
-    bool is_locked;
-    t_list* waiters;           // Cola FIFO de waiters
-    sem_t wait_semaphore;      // Semáforo para bloqueo
-} t_filetag_lock;
-
-// Adquirir lock
-bool adquirir_lock() {
-    if (ya_poseido) return true;
-    if (disponible) { asignar_lock(); return true; }
-
-    // Agregar a waiters y bloquear
-    agregar_waiter();
-    sem_wait(&lock->wait_semaphore);  // BLOQUEA hasta transferencia
-    return true;  // Al despertar, lock ya fue transferido
-}
-
-// Liberar lock
-void liberar_lock() {
-    if (waiters_empty) { marcar_disponible(); return; }
-
-    // Transferir directamente al siguiente waiter
-    next_waiter = pop_waiter();
-    lock->owner = next_waiter->query_id;
-    sem_post(&lock->wait_semaphore);  // Despertar siguiente
-}
 ```
 
 ### Memoria Interna
