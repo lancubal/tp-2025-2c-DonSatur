@@ -100,6 +100,7 @@ t_query_conectada* agregar_query_conectada(int socket_fd, char* archivo_query, i
     pthread_mutex_unlock(&mutex_lista_querys);
 
     // Si usamos algoritmo de prioridades, verificar si la nueva query requiere desalojo
+    bool desalojo_realizado = false;
     if (string_equals_ignore_case(master_config->algoritmo_planificacion, "PRIORIDADES")) {
         if (requiere_desalojo(nueva_query)) {
             // Desalojar la query de menor prioridad que está ejecutando
@@ -136,12 +137,16 @@ t_query_conectada* agregar_query_conectada(int socket_fd, char* archivo_query, i
                 desalojar_query(query_a_desalojar);
                 log_debug(logger, "Query %d requirió desalojo al llegar. Se desalojó Query %d",
                          nueva_query->query_id, query_a_desalojar->query_id);
+                desalojo_realizado = true;
             }
         }
     }
 
     // Notificar al planificador que hay una nueva query pendiente
-    sem_post(&sem_queries_pendientes);
+    // SOLO si no hubo desalojo (el desalojo ya notificará cuando termine)
+    if (!desalojo_realizado) {
+        notificar_query_ready();
+    }
 
     return nueva_query;
 }
@@ -238,7 +243,7 @@ void agregar_worker_conectado(int socket_fd, char* worker_id) {
     // Notificar al planificador que hay un worker disponible
     // Esto disparará la planificación de queries pendientes
     log_debug(logger, "Notificando al planificador sobre nuevo worker disponible");
-    sem_post(&sem_workers_disponibles);
+    notificar_worker_disponible();
 }
 
 void remover_worker_conectado(int socket_fd) {
@@ -1038,6 +1043,50 @@ void procesar_conexion(void *void_args)
                 // Completar el proceso de desalojo asíncronamente
                 completar_desalojo_query(pc_response.query_id, pc_response.program_counter, cliente_socket);
             }
+            break;
+        }
+        case WORKER_CANCELLED:
+        {
+            log_debug(logger, "Worker notificó cancelación de query");
+
+            // Deserializar el query_id cancelado
+            int query_id;
+            memcpy(&query_id, packet->payload, sizeof(int));
+
+            log_info(logger, "## Worker canceló la Query %d por desconexión de Query Control", query_id);
+
+            // Buscar la query y cambiar su estado a EXIT
+            pthread_mutex_lock(&mutex_lista_querys);
+            for (int i = 0; i < list_size(lista_querys_conectadas); i++) {
+                t_query_conectada* query = list_get(lista_querys_conectadas, i);
+                if (query->query_id == query_id) {
+                    log_debug(logger, "Cambiando Query %d a EXIT por cancelación del worker", query_id);
+                    cambiar_estado_query(query, QUERY_EXIT);
+                    break;
+                }
+            }
+            pthread_mutex_unlock(&mutex_lista_querys);
+
+            // Liberar worker y remover asignación
+            pthread_mutex_lock(&mutex_asignaciones);
+            for (int i = 0; i < list_size(lista_asignaciones); i++) {
+                t_query_worker_asignacion* asignacion = list_get(lista_asignaciones, i);
+                if (asignacion->query_id == query_id) {
+                    // Marcar worker como disponible
+                    marcar_worker_disponible(asignacion->worker_socket_fd);
+                    log_debug(logger, "Worker %d liberado tras cancelación de Query %d",
+                             asignacion->worker_numero, query_id);
+
+                    // Remover asignación
+                    list_remove(lista_asignaciones, i);
+                    free(asignacion->archivo_query);
+                    free(asignacion);
+                    break;
+                }
+            }
+            pthread_mutex_unlock(&mutex_asignaciones);
+
+            log_info(logger, "Query %d cancelada y limpiada correctamente", query_id);
             break;
         }
         // Casos de error

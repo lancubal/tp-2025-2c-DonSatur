@@ -43,12 +43,6 @@ void storage_send_error_response(int client_socket, storage_error_t error_code) 
 
     // Crear estructura de respuesta de error
     // Formato: [CODIGO_ERROR][LONGITUD_MENSAJE][MENSAJE]
-    typedef struct {
-        int error_code;
-        int message_length;
-        char message[];
-    } __attribute__((packed)) error_response_t;
-
     int message_len = strlen(error_message);
     int total_size = sizeof(int) + sizeof(int) + message_len;
 

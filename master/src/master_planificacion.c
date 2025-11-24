@@ -18,18 +18,26 @@
 
 // ==================== VARIABLES GLOBALES DE PLANIFICACIÓN ====================
 
-// Semáforos para planificación
-sem_t sem_queries_pendientes;
-sem_t sem_workers_disponibles;
+// Estado centralizado del planificador
+t_estado_planificador estado_planificador = {
+    .mutex_estado = PTHREAD_MUTEX_INITIALIZER,
+    .cond_trabajo_disponible = PTHREAD_COND_INITIALIZER,
+    .hay_queries_ready = false,
+    .hay_workers_disponibles = false,
+    .planificador_activo = false
+};
 
 // Hilos planificador
 pthread_t hilo_planificador;
 pthread_t hilo_aging_thread;
-bool planificador_activo = false;
 bool aging_activo = false;
 
 // Puntero a función del algoritmo de planificación
 t_query_conectada* (*algoritmo_planificacion_func)(void) = NULL;
+
+// ==================== DECLARACIONES DE FUNCIONES INTERNAS ====================
+
+static void procesar_asignacion_query_worker(void);
 
 // ==================== FUNCIONES AUXILIARES ====================
 
@@ -53,20 +61,106 @@ static t_query_conectada* buscar_query_por_id_y_estado(int query_id, t_query_est
     return NULL;
 }
 
+// ==================== FUNCIONES DE ESTADO DEL PLANIFICADOR ====================
+
+/**
+ * @brief Evalúa si hay queries en estado READY esperando ejecución
+ * @return true si hay al menos una query READY, false en caso contrario
+ *
+ * IMPORTANTE: Requiere que el mutex de queries esté tomado por el caller
+ */
+bool evaluar_hay_queries_ready() {
+    for (int i = 0; i < list_size(lista_querys_conectadas); i++) {
+        t_query_conectada* query = list_get(lista_querys_conectadas, i);
+        if (query->estado == QUERY_READY) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @brief Evalúa si hay workers disponibles para ejecutar queries
+ * @return true si hay al menos un worker disponible, false en caso contrario
+ *
+ * IMPORTANTE: Requiere que el mutex de workers esté tomado por el caller
+ */
+bool evaluar_hay_workers_disponibles() {
+    for (int i = 0; i < list_size(lista_workers_conectados); i++) {
+        t_worker_conectado* worker = list_get(lista_workers_conectados, i);
+        if (worker->disponible) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @brief Notifica al planificador que hay queries ready
+ *
+ * Evalúa el estado actual y notifica al planificador si hay trabajo disponible.
+ * Esta función debe llamarse cada vez que una query pasa a estado READY.
+ */
+void notificar_query_ready() {
+    pthread_mutex_lock(&estado_planificador.mutex_estado);
+
+    // Evaluar si realmente hay queries ready
+    pthread_mutex_lock(&mutex_lista_querys);
+    estado_planificador.hay_queries_ready = evaluar_hay_queries_ready();
+    pthread_mutex_unlock(&mutex_lista_querys);
+
+    // Si hay trabajo disponible (queries ready Y workers disponibles), despertar planificador
+    if (estado_planificador.hay_queries_ready && estado_planificador.hay_workers_disponibles) {
+        log_debug(logger, "[ESTADO] Notificando trabajo disponible: queries ready + workers disponibles");
+        pthread_cond_signal(&estado_planificador.cond_trabajo_disponible);
+    } else {
+        log_debug(logger, "[ESTADO] Query ready notificada, pero falta workers disponibles");
+    }
+
+    pthread_mutex_unlock(&estado_planificador.mutex_estado);
+}
+
+/**
+ * @brief Notifica al planificador que hay workers disponibles
+ *
+ * Evalúa el estado actual y notifica al planificador si hay trabajo disponible.
+ * Esta función debe llamarse cada vez que un worker queda disponible.
+ */
+void notificar_worker_disponible() {
+    pthread_mutex_lock(&estado_planificador.mutex_estado);
+
+    // Evaluar si realmente hay workers disponibles
+    pthread_mutex_lock(&mutex_lista_workers);
+    estado_planificador.hay_workers_disponibles = evaluar_hay_workers_disponibles();
+    pthread_mutex_unlock(&mutex_lista_workers);
+
+    // Si hay trabajo disponible (queries ready Y workers disponibles), despertar planificador
+    if (estado_planificador.hay_queries_ready && estado_planificador.hay_workers_disponibles) {
+        log_debug(logger, "[ESTADO] Notificando trabajo disponible: workers disponibles + queries ready");
+        pthread_cond_signal(&estado_planificador.cond_trabajo_disponible);
+    } else {
+        log_debug(logger, "[ESTADO] Worker disponible notificado, pero falta queries ready");
+    }
+
+    pthread_mutex_unlock(&estado_planificador.mutex_estado);
+}
+
 // ==================== FUNCIONES DE PLANIFICACIÓN ====================
 
 /**
  * @brief Inicializa el sistema de planificación del master
  *
- * Configura los semáforos, establece el algoritmo de planificación según la configuración,
+ * Configura el estado del planificador, establece el algoritmo según la configuración,
  * crea el hilo planificador y el hilo de aging (si se usa algoritmo de prioridades).
  */
 void inicializar_planificador() {
-    // Inicializar semáforos
-    sem_init(&sem_queries_pendientes, 0, 0);
-    sem_init(&sem_workers_disponibles, 0, 0);
+    // Inicializar estado del planificador
+    pthread_mutex_init(&estado_planificador.mutex_estado, NULL);
+    pthread_cond_init(&estado_planificador.cond_trabajo_disponible, NULL);
+    estado_planificador.hay_queries_ready = false;
+    estado_planificador.hay_workers_disponibles = false;
+    estado_planificador.planificador_activo = true;
 
-    planificador_activo = true;
     aging_activo = true;
 
     // Establecer el algoritmo de planificación según configuración
@@ -99,15 +193,17 @@ void inicializar_planificador() {
 /**
  * @brief Finaliza el sistema de planificación del master
  *
- * Detiene los hilos de planificación y aging, libera recursos y destruye semáforos.
+ * Detiene los hilos de planificación y aging, libera recursos y destruye variables de condición.
  */
 void finalizar_planificador() {
-    planificador_activo = false;
+    // Cambiar estado para terminar hilos
+    pthread_mutex_lock(&estado_planificador.mutex_estado);
+    estado_planificador.planificador_activo = false;
     aging_activo = false;
 
     // Despertar al hilo planificador para que termine
-    sem_post(&sem_queries_pendientes);
-    sem_post(&sem_workers_disponibles);
+    pthread_cond_signal(&estado_planificador.cond_trabajo_disponible);
+    pthread_mutex_unlock(&estado_planificador.mutex_estado);
 
     // Esperar que termine el hilo planificador
     pthread_join(hilo_planificador, NULL);
@@ -117,68 +213,50 @@ void finalizar_planificador() {
         pthread_join(hilo_aging_thread, NULL);
     }
 
-    // Destruir semáforos
-    sem_destroy(&sem_queries_pendientes);
-    sem_destroy(&sem_workers_disponibles);
+    // Destruir variables de sincronización
+    pthread_mutex_destroy(&estado_planificador.mutex_estado);
+    pthread_cond_destroy(&estado_planificador.cond_trabajo_disponible);
 
     log_info(logger, "Planificador finalizado");
 }
 
 /**
- * @brief Hilo principal de planificación de queries
+ * @brief Hilo principal de planificación de queries (NUEVA IMPLEMENTACIÓN LIMPIA)
  * @param arg Parámetro no utilizado (NULL)
  * @return NULL cuando el hilo termina
  *
- * Bucle principal que espera queries pendientes y workers disponibles,
- * luego asigna y envía queries a workers según el algoritmo configurado.
  */
 void* hilo_planificacion(void* arg) {
-    log_info(logger, "Hilo de planificación iniciado");
+    log_info(logger, "Hilo de planificación iniciado (versión refactorizada)");
 
-    while (planificador_activo) {
-        // Esperar que haya queries pendientes
-        log_debug(logger, "[PLANIFICADOR] Esperando queries pendientes...");
-        sem_wait(&sem_queries_pendientes);
+    while (true) {
+        pthread_mutex_lock(&estado_planificador.mutex_estado);
 
-        if (!planificador_activo) break;
-        log_debug(logger, "[PLANIFICADOR] Query pendiente recibida - buscando query READY");
+        // Esperar hasta que haya trabajo disponible O el planificador deje de estar activo
+        while (estado_planificador.planificador_activo &&
+               !(estado_planificador.hay_queries_ready && estado_planificador.hay_workers_disponibles)) {
 
-        // Obtener la siguiente query en estado READY
-        t_query_conectada* query = obtener_siguiente_query_ready();
-        if (query == NULL) {
-            // No hay queries en READY, continuar
-            log_debug(logger, "[PLANIFICADOR] No hay queries en estado READY disponibles");
-            continue;
+            log_debug(logger, "[PLANIFICADOR] Esperando trabajo disponible... (queries ready: %s, workers disponibles: %s)",
+                     estado_planificador.hay_queries_ready ? "SÍ" : "NO",
+                     estado_planificador.hay_workers_disponibles ? "SÍ" : "NO");
+
+            // pthread_cond_wait(): libera el mutex, se duerme, y cuando lo despiertan retoma el mutex
+            pthread_cond_wait(&estado_planificador.cond_trabajo_disponible, &estado_planificador.mutex_estado);
         }
 
-        log_debug(logger, "[PLANIFICADOR] Query seleccionada: %d (prioridad %d)", query->query_id, query->prioridad);
-
-        // Esperar que haya workers disponibles
-        log_debug(logger, "[PLANIFICADOR] Esperando workers disponibles...");
-        sem_wait(&sem_workers_disponibles);
-        if (!planificador_activo) break;
-
-        log_debug(logger, "[PLANIFICADOR] Worker disponible recibido - buscando worker");
-
-        // Obtener un worker disponible
-        t_worker_conectado* worker = obtener_worker_disponible();
-        if (worker == NULL) {
-            // No hay workers disponibles, liberar el semáforo de query
-            log_warning(logger, "[PLANIFICADOR] No se encontró worker disponible después de sem_wait");
-            sem_post(&sem_queries_pendientes);
-            continue;
+        // Si el planificador no está activo, terminar
+        if (!estado_planificador.planificador_activo) {
+            pthread_mutex_unlock(&estado_planificador.mutex_estado);
+            break;
         }
 
-        log_debug(logger, "[PLANIFICADOR] Worker seleccionado: %d para Query %d", worker->worker_numero, query->query_id);
+        log_debug(logger, "[PLANIFICADOR] ¡Trabajo disponible detectado! Procesando asignación...");
 
-        // Asignar query al worker
-        asignar_query_a_worker(query, worker);
+        // Liberar el mutex del estado mientras procesamos (para no bloquear notificaciones)
+        pthread_mutex_unlock(&estado_planificador.mutex_estado);
 
-        // Enviar la query al worker
-        enviar_query_a_worker(worker, query);
-
-        log_info(logger, "Query %d asignada y enviada a Worker %d por planificador",
-                 query->query_id, worker->worker_numero);
+        // Procesar asignación de query a worker
+        procesar_asignacion_query_worker();
     }
 
     log_info(logger, "Hilo de planificación terminado");
@@ -186,12 +264,62 @@ void* hilo_planificacion(void* arg) {
 }
 
 /**
- * @brief Cambia el estado de una query de forma thread-safe
+ * @brief Procesa una asignación de query a worker
+ */
+static void procesar_asignacion_query_worker() {
+    // Obtener la siguiente query según el algoritmo configurado
+    t_query_conectada* query = obtener_siguiente_query_ready();
+    if (query == NULL) {
+        log_debug(logger, "[PLANIFICADOR] No hay queries READY disponibles");
+        // Actualizar estado: ya no hay queries ready
+        pthread_mutex_lock(&estado_planificador.mutex_estado);
+        estado_planificador.hay_queries_ready = false;
+        pthread_mutex_unlock(&estado_planificador.mutex_estado);
+        return;
+    }
+
+    // Obtener un worker disponible
+    t_worker_conectado* worker = obtener_worker_disponible();
+    if (worker == NULL) {
+        log_warning(logger, "[PLANIFICADOR] No hay workers disponibles (race condition)");
+        // Actualizar estado: ya no hay workers disponibles
+        pthread_mutex_lock(&estado_planificador.mutex_estado);
+        estado_planificador.hay_workers_disponibles = false;
+        pthread_mutex_unlock(&estado_planificador.mutex_estado);
+        return;
+    }
+
+    log_debug(logger, "[PLANIFICADOR] Query seleccionada: %d (prioridad %d) -> Worker %d",
+             query->query_id, query->prioridad, worker->worker_numero);
+
+    // Realizar la asignación
+    asignar_query_a_worker(query, worker);
+    enviar_query_a_worker(worker, query);
+
+    log_info(logger, "Query %d asignada y enviada a Worker %d por planificador",
+             query->query_id, worker->worker_numero);
+
+    // Actualizar estado después de la asignación
+    pthread_mutex_lock(&estado_planificador.mutex_estado);
+
+    pthread_mutex_lock(&mutex_lista_querys);
+    estado_planificador.hay_queries_ready = evaluar_hay_queries_ready();
+    pthread_mutex_unlock(&mutex_lista_querys);
+
+    pthread_mutex_lock(&mutex_lista_workers);
+    estado_planificador.hay_workers_disponibles = evaluar_hay_workers_disponibles();
+    pthread_mutex_unlock(&mutex_lista_workers);
+
+    pthread_mutex_unlock(&estado_planificador.mutex_estado);
+}
+
+/**
+ * @brief Cambia el estado de una query de forma thread-safe (ACTUALIZADO)
  * @param query Puntero a la query cuyo estado se va a cambiar
  * @param nuevo_estado Nuevo estado para la query (READY, EXEC, EXIT)
  *
- * Actualiza el estado de la query con protección de mutex y registra el tiempo
- * de llegada a READY para el algoritmo de aging.
+ * Actualiza el estado de la query con protección de mutex, registra el tiempo
+ * de llegada a READY para aging, y notifica al planificador cuando es necesario.
  */
 void cambiar_estado_query(t_query_conectada* query, t_query_estado nuevo_estado) {
     if (query == NULL) {
@@ -213,6 +341,11 @@ void cambiar_estado_query(t_query_conectada* query, t_query_estado nuevo_estado)
               query->query_id, estados_query_to_string(estado_anterior), estados_query_to_string(nuevo_estado));
 
     pthread_mutex_unlock(&mutex_lista_querys);
+
+    // Notificar al planificador cuando una query pasa a READY
+    if (nuevo_estado == QUERY_READY) {
+        notificar_query_ready();
+    }
 }
 
 /**
@@ -318,13 +451,14 @@ void marcar_worker_disponible(int worker_socket_fd) {
     if (worker != NULL && !worker->disponible) {
         worker->disponible = true;
         log_debug(logger, "Worker %d marcado como DISPONIBLE", worker->worker_numero);
-
-        // Notificar que hay un worker disponible
-        sem_post(&sem_workers_disponibles);
-        log_debug(logger, "[PLANIFICADOR] sem_workers_disponibles incrementado para Worker %d", worker->worker_numero);
     }
 
     pthread_mutex_unlock(&mutex_lista_workers);
+
+    // Notificar al planificador cuando un worker pasa a disponible
+    if (worker != NULL && worker->disponible) {
+        notificar_worker_disponible();
+    }
 }
 
 /**
@@ -565,9 +699,9 @@ void completar_desalojo_query(int query_id, int program_counter, int worker_sock
 
     log_info(logger, "Query %d desalojada exitosamente. PC guardado: %d", query_id, program_counter);
 
-    // Despertar planificador para queries pendientes y workers disponibles
-    sem_post(&sem_queries_pendientes);
-    log_debug(logger, "[PLANIFICADOR] sem_queries_pendientes incrementado tras completar desalojo de Query %d", query_id);
+    // Notificar que la query desalojada ahora está READY y el worker está disponible
+    notificar_query_ready();
+    log_debug(logger, "[PLANIFICADOR] Notificado trabajo disponible tras completar desalojo de Query %d", query_id);
 }
 
 // ==================== FUNCIONES DE AGING ====================

@@ -13,6 +13,8 @@ const char *op_code_to_string(OP_CODES op_code)
         return "WORKER_HANDSHAKE";
     case STORAGE_HANDSHAKE:
         return "STORAGE_HANDSHAKE";
+    case STORAGE_WORKER_HANDSHAKE:
+        return "STORAGE_WORKER_HANDSHAKE";
     case STORAGE_CREATE:
         return "STORAGE_CREATE";
     case STORAGE_TRUNCATE:

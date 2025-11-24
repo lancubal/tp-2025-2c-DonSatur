@@ -61,12 +61,19 @@ extern pthread_mutex_t mutex_lista_workers;
 extern t_list* lista_asignaciones;
 extern pthread_mutex_t mutex_asignaciones;
 
+// Estado del planificador refactorizado
+typedef struct {
+    pthread_mutex_t mutex_estado;           // Protege todo el estado del planificador
+    pthread_cond_t cond_trabajo_disponible; // Señala cuando hay trabajo que hacer
+    bool hay_queries_ready;                 
+    bool hay_workers_disponibles;
+    bool planificador_activo;
+} t_estado_planificador;
+
 // Variables del planificador
-extern sem_t sem_queries_pendientes;
-extern sem_t sem_workers_disponibles;
+extern t_estado_planificador estado_planificador;
 extern pthread_t hilo_planificador;
 extern pthread_t hilo_aging_thread;
-extern bool planificador_activo;
 extern bool aging_activo;
 
 // Puntero a función del algoritmo de planificación
@@ -77,7 +84,15 @@ void inicializar_planificador();
 void finalizar_planificador();
 void* hilo_planificacion(void* arg);
 void* hilo_aging(void* arg);
+
+// Funciones de gestión de estado
 void cambiar_estado_query(t_query_conectada* query, t_query_estado nuevo_estado);
+void notificar_query_ready();
+void notificar_worker_disponible();
+bool evaluar_hay_queries_ready();
+bool evaluar_hay_workers_disponibles();
+
+// Funciones de algoritmos de planificación
 t_query_conectada* obtener_siguiente_query_ready();
 t_query_conectada* obtener_query_fifo();
 t_query_conectada* obtener_query_prioridades();

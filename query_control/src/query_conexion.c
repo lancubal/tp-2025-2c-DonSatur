@@ -147,6 +147,22 @@ void esperar_mensajes_master()
                     return;
                 }
 
+                case QUERY_ERROR:
+                    // Log obligatorio: Finalización de la Query por error en ejecución
+                    log_info(logger, "## Query Finalizada - Error durante ejecución");
+                    if (packet->payload != NULL && packet->payload_size > 0) {
+                        char* mensaje_error = malloc(packet->payload_size + 1);
+                        memcpy(mensaje_error, packet->payload, packet->payload_size);
+                        mensaje_error[packet->payload_size] = '\0';
+                        log_error(logger, "Error durante ejecución: %s", mensaje_error);
+                        free(mensaje_error);
+                    } else {
+                        log_error(logger, "Error durante ejecución (sin detalles)");
+                    }
+                    free(packet->payload);
+                    free(packet);
+                    return;
+
                 case ERROR_OP:
                     // Log obligatorio: Finalización de la Query por error
                     log_info(logger, "## Query Finalizada - Error recibido del MASTER");

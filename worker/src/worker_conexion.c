@@ -372,15 +372,22 @@ void esperar_mensajes_master()
                 }
 
                 case WORKER_CANCEL:
+                {
                     log_warning(logger, "## Solicitud de cancelación/desalojo recibida del MASTER");
 
-                    // Marcar cancelación pendiente - será verificada en el ciclo de instrucción
+                    // Deserializar el query_id que debe ser cancelado
+                    int query_id_a_cancelar;
+                    memcpy(&query_id_a_cancelar, packet->payload, sizeof(int));
+
                     pthread_mutex_lock(&mutex_ejecucion);
-                    cancelacion_pendiente = true;
-                    // Si hay una query ejecutándose, detenerla inmediatamente
-                    if (query_actual != NULL) {
+
+                    // Verificar si hay una query ejecutándose y si coincide con la que debe cancelarse
+                    if (query_actual != NULL && query_actual->query_id == query_id_a_cancelar) {
                         log_info(logger, "## Cancelando Query %d por desconexión de Query Control",
                                 query_actual->query_id);
+
+                        // Marcar cancelación pendiente - será verificada en el ciclo de instrucción
+                        cancelacion_pendiente = true;
 
                         // Notificar al Master que la query fue cancelada
                         notificar_query_cancelada(query_actual->query_id);
@@ -389,11 +396,19 @@ void esperar_mensajes_master()
                         free(query_actual->path_archivo);
                         free(query_actual);
                         query_actual = NULL;
-                    }
-                    pthread_mutex_unlock(&mutex_ejecucion);
 
-                    log_info(logger, "Query cancelada por solicitud del MASTER");
+                        log_info(logger, "Query %d cancelada por solicitud del MASTER", query_id_a_cancelar);
+                    } else if (query_actual != NULL) {
+                        log_warning(logger, "Solicitud de cancelación para Query %d, pero ejecutando Query %d - ignorando",
+                                   query_id_a_cancelar, query_actual->query_id);
+                    } else {
+                        log_debug(logger, "Solicitud de cancelación para Query %d, pero no hay query ejecutándose - ignorando",
+                                 query_id_a_cancelar);
+                    }
+
+                    pthread_mutex_unlock(&mutex_ejecucion);
                     break;
+                }
 
                 case WORKER_DESALOJAR:
                 {

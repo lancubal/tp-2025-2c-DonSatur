@@ -34,12 +34,6 @@ void finalizar_memoria(){
     bitarray_destroy(bitmap_frames);
 }
 
-// Función auxiliar para buscar FileTag por file y tag
-static bool verificar_mismo_tag(void * ptr, char* file, char* tag) {
-    filesTag_memoria_t* fileTag = (filesTag_memoria_t*)ptr;
-    return strcmp(fileTag->file, file) == 0 && strcmp(fileTag->tag, tag) == 0;
-}
-
 filesTag_memoria_t* buscar_fileTag(char* file, char* tag) {
     pthread_mutex_lock(&mutex_fileTags_memoria);
     filesTag_memoria_t* resultado = NULL;

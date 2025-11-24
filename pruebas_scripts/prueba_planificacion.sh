@@ -8,6 +8,7 @@
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASE_DIR="$(dirname "$SCRIPT_DIR")"
+LOG_LEVEL=INFO
 
 echo "========================================"
 echo "PRUEBA DE PLANIFICACIÓN - TP 2025 2C"
@@ -60,7 +61,7 @@ setup_configs() {
 PUERTO_ESCUCHA=9001
 ALGORITMO_PLANIFICACION=$algorithm
 TIEMPO_AGING=$aging_time
-LOG_LEVEL=INFO
+LOG_LEVEL=$LOG_LEVEL
 EOF
 
     # Storage config
@@ -70,7 +71,7 @@ FRESH_START=$fresh_start
 PUNTO_MONTAJE=/home/utnso/storage
 RETARDO_OPERACION=250
 RETARDO_ACCESO_BLOQUE=250
-LOG_LEVEL=INFO
+LOG_LEVEL=$LOG_LEVEL
 EOF
 
     # Worker1 config
@@ -83,7 +84,7 @@ TAM_MEMORIA=256
 RETARDO_MEMORIA=250
 ALGORITMO_REEMPLAZO=LRU
 PATH_QUERIES=$BASE_DIR
-LOG_LEVEL=INFO
+LOG_LEVEL=$LOG_LEVEL
 EOF
 
     # Worker2 config
@@ -96,14 +97,14 @@ TAM_MEMORIA=1024
 RETARDO_MEMORIA=500
 ALGORITMO_REEMPLAZO=CLOCK-M
 PATH_QUERIES=$BASE_DIR
-LOG_LEVEL=INFO
+LOG_LEVEL=$LOG_LEVEL
 EOF
 
     # Query control config
     cat > "$BASE_DIR/query_control/query.config" << EOF
 IP_MASTER=127.0.0.1
 PUERTO_MASTER=9001
-LOG_LEVEL=INFO
+LOG_LEVEL=$LOG_LEVEL
 EOF
 
     # Superblock config
