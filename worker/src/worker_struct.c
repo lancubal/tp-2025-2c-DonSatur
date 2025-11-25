@@ -5,6 +5,7 @@ t_list* filesTags_memoria = NULL;
 t_list* lista_marcos_fisicos_control = NULL;
 t_bitarray* bitmap_frames;
 size_t cantidad_frames = 0;
+int puntero_clock = 0; // Puntero para algoritmo CLOCK-M
 pthread_mutex_t mutex_fileTags_memoria = PTHREAD_MUTEX_INITIALIZER;
 
 
@@ -283,6 +284,61 @@ marco_fisico_control_t* elegir_victima_lru() {
     return victima_candidata;
 }
 
+marco_fisico_control_t* elegir_victima_clock_m() {
+    // TODO: REVISAR
+    if (cantidad_frames == 0) {
+        return NULL;
+    }
+
+    int vueltas_completas = 0;
+    int posicion_inicial = puntero_clock;
+
+    while (vueltas_completas < 2) { // Máximo 2 vueltas completas
+        marco_fisico_control_t* marco_control = list_get(lista_marcos_fisicos_control, puntero_clock);
+
+        if (marco_control->entrada_asociada != NULL) {
+            tabla_pagina_t* entrada = marco_control->entrada_asociada;
+
+            // Caso 1: R=0, M=0 (mejor candidato)
+            if (!entrada->bit_de_Uso && !entrada->bit_de_Modificacion) {
+                log_debug(logger, "[CLOCK-M] Víctima elegida: marco %d (R=0, M=0)", puntero_clock);
+                puntero_clock = (puntero_clock + 1) % cantidad_frames;
+                return marco_control;
+            }
+
+            // Caso 2: R=0, M=1 (candidato si no encontramos R=0,M=0)
+            if (!entrada->bit_de_Uso && entrada->bit_de_Modificacion && vueltas_completas > 0) {
+                log_debug(logger, "[CLOCK-M] Víctima elegida: marco %d (R=0, M=1)", puntero_clock);
+                puntero_clock = (puntero_clock + 1) % cantidad_frames;
+                return marco_control;
+            }
+
+            // Si R=1, ponerlo en 0 y continuar
+            if (entrada->bit_de_Uso) {
+                entrada->bit_de_Uso = false;
+                log_debug(logger, "[CLOCK-M] Reseteando bit de uso del marco %d", puntero_clock);
+            }
+        }
+
+        // Avanzar puntero
+        puntero_clock = (puntero_clock + 1) % cantidad_frames;
+
+        // Verificar si completamos una vuelta
+        if (puntero_clock == posicion_inicial) {
+            vueltas_completas++;
+            if (vueltas_completas == 1) {
+                log_debug(logger, "[CLOCK-M] Primera vuelta completa, buscando R=0,M=1");
+            }
+        }
+    }
+
+    // Si llegamos aca, elegir cualquier página como último recurso
+    log_debug(logger, "[CLOCK-M] Usando marco %d como último recurso", puntero_clock);
+    marco_fisico_control_t* marco_control = list_get(lista_marcos_fisicos_control, puntero_clock);
+    puntero_clock = (puntero_clock + 1) % cantidad_frames;
+    return marco_control;
+}
+
 bool escribir_pagina_modificada_storage(marco_fisico_control_t* marco_victima) {
     extern int socketStorage;
     extern t_worker_query_execution* query_actual;
@@ -369,9 +425,24 @@ int manejar_page_fault(filesTag_memoria_t* fileTag, tabla_pagina_t* entrada_fall
         free(frame_libre_ptr);
 
     } else {
-        log_debug(logger, "[PAGE FAULT] Memoria llena. Iniciando reemplazo LRU.");
+        // Elegir algoritmo de reemplazo según configuración
+        marco_fisico_control_t* marco_victima = NULL;
 
-        marco_fisico_control_t* marco_victima = elegir_victima_lru();
+        if (strcmp(worker_config->algoritmo_reemplazo, "LRU") == 0) {
+            log_debug(logger, "[PAGE FAULT] Memoria llena. Iniciando reemplazo LRU.");
+            marco_victima = elegir_victima_lru();
+        } else if (strcmp(worker_config->algoritmo_reemplazo, "CLOCK-M") == 0) {
+            log_debug(logger, "[PAGE FAULT] Memoria llena. Iniciando reemplazo CLOCK-M.");
+            marco_victima = elegir_victima_clock_m();
+        } else {
+            log_error(logger, "[PAGE FAULT] Algoritmo de reemplazo desconocido: %s", worker_config->algoritmo_reemplazo);
+            return -1;
+        }
+
+        if (!marco_victima || !marco_victima->entrada_asociada) {
+            log_error(logger, "[PAGE FAULT] Error: No se encontró víctima válida para reemplazo");
+            return -1; // Error crítico
+        }
         frame_asignado = marco_victima->entrada_asociada->frame; // El frame físico a reutilizar
 
         // 1.1. IMPACTAR A STORAGE si la víctima estaba MODIFICADA (Dirty Bit = 1)

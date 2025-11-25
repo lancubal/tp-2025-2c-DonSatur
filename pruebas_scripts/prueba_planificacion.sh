@@ -108,7 +108,8 @@ LOG_LEVEL=$LOG_LEVEL
 EOF
 
     # Superblock config
-    cat > "$BASE_DIR/storage/superblock.config" << EOF
+    mkdir -p "/home/utnso/storage"
+    cat > "/home/utnso/storage/superblock.config" << EOF
 FS_SIZE=65536
 BLOCK_SIZE=16
 EOF

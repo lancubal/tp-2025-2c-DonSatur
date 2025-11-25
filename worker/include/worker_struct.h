@@ -124,6 +124,12 @@ direccion_fisica_t* traducir_direccion(filesTag_memoria_t* fileTag, int direccio
 marco_fisico_control_t* elegir_victima_lru();
 
 /*
+    * @brief Elige una víctima para reemplazo usando el algoritmo CLOCK-M (Clock Modificado)
+    * @return Puntero al marco de control de la página víctima
+*/
+marco_fisico_control_t* elegir_victima_clock_m();
+
+/*
     * @brief Trae una página desde Storage a memoria, manejando el Page Fault
     * @param fileTag Puntero al FileTag en memoria
     * @param entrada_fallida Puntero a la entrada de página que causó el fallo

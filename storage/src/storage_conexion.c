@@ -294,13 +294,6 @@ storage_error_t manejar_storage_write(int query_id, const char* archivo, const c
     }
 
     int block_size = fs_superblock->block_size;
-    int datos_len = strlen(datos);
-    if (datos_len > block_size) {
-        storage_log_error(logger, STORAGE_ERROR_ESCRITURA_FUERA_LIMITE,
-                        string_from_format("Los datos exceden el tamaño del bloque (len:%d > block_size:%d)",
-                                         datos_len, block_size));
-        return STORAGE_ERROR_ESCRITURA_FUERA_LIMITE;
-    }
 
     // Verificar que el tag no esté en estado COMMITED
     tag_metadata_t* metadata = NULL;
@@ -334,12 +327,11 @@ storage_error_t manejar_storage_write(int query_id, const char* archivo, const c
         return STORAGE_ERROR_MEMORIA_INSUFICIENTE;
     }
 
-    // Copiar los datos al buffer (completar con ceros si es necesario)
-    memcpy(buffer_bloque, datos, datos_len);
-    // El resto del buffer ya está en ceros por calloc
+    // Copiar los datos al buffer (siempre exactamente block_size bytes)
+    memcpy(buffer_bloque, datos, block_size);
 
     log_debug(logger, "[MANEJAR STORAGE WRITE] Escribiendo bloque %d con %d bytes de datos",
-             numero_bloque, datos_len);
+             numero_bloque, block_size);
 
     // Escribir el bloque completo
     bool success = escribir_bloque_logico(query_id, archivo, tag, numero_bloque, buffer_bloque, block_size);

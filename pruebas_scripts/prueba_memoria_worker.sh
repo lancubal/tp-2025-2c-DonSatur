@@ -8,6 +8,7 @@
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASE_DIR="$(dirname "$SCRIPT_DIR")"
+LOG_LEVEL="DEBUG"
 
 echo "========================================"
 echo "PRUEBA DE MEMORIA WORKER - TP 2025 2C"
@@ -58,17 +59,18 @@ setup_configs() {
 PUERTO_ESCUCHA=9001
 ALGORITMO_PLANIFICACION=FIFO
 TIEMPO_AGING=0
-LOG_LEVEL=INFO
+LOG_LEVEL=$LOG_LEVEL
 EOF
 
-    # Storage config
+    # Storage config - fresh_start depende de la etapa
+    local fresh_start="$2"
     cat > "$BASE_DIR/storage/storage.config" << EOF
 PUERTO_ESCUCHA=9002
-FRESH_START=FALSE
+FRESH_START=$fresh_start
 PUNTO_MONTAJE=/home/utnso/storage
 RETARDO_OPERACION=500
 RETARDO_ACCESO_BLOQUE=500
-LOG_LEVEL=INFO
+LOG_LEVEL=$LOG_LEVEL
 EOF
 
     # Worker config con memoria reducida para forzar reemplazos
@@ -81,19 +83,20 @@ TAM_MEMORIA=48
 RETARDO_MEMORIA=250
 ALGORITMO_REEMPLAZO=$algorithm
 PATH_QUERIES=$BASE_DIR
-LOG_LEVEL=INFO
+LOG_LEVEL=$LOG_LEVEL
 EOF
 
     # Query control config
     cat > "$BASE_DIR/query_control/query.config" << EOF
 IP_MASTER=127.0.0.1
 PUERTO_MASTER=9001
-LOG_LEVEL=INFO
+LOG_LEVEL=$LOG_LEVEL
 EOF
 
     # Superblock config
-    cat > "$BASE_DIR/storage/superblock.config" << EOF
-FS_SIZE=4096
+    mkdir -p "/home/utnso/storage"
+    cat > "/home/utnso/storage/superblock.config" << EOF
+FS_SIZE=65536
 BLOCK_SIZE=16
 EOF
 }
@@ -192,7 +195,7 @@ echo "========================================"
 echo "PARTE 1: Algoritmo CLOCK-M"
 echo "========================================"
 
-setup_configs "CLOCK-M"
+setup_configs "CLOCK-M" "TRUE"
 launch_system
 
 echo "Esperando estabilización del sistema..."
@@ -215,7 +218,7 @@ echo "========================================"
 echo "PARTE 2: Algoritmo LRU"
 echo "========================================"
 
-setup_configs "LRU"
+setup_configs "LRU" "FALSE"
 launch_system
 
 echo "Esperando estabilización del sistema..."

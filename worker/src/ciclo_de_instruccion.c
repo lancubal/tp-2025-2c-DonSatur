@@ -982,13 +982,38 @@ bool notificar_escritura_storage(char* archivo, char* tag, int numero_bloque, ch
     log_debug(logger, "Enviando solicitud WRITE al Storage: %s:%s bloque:%d datos:%.32s... query_id:%d",
              archivo, tag, numero_bloque, datos, query_id);
 
+    // Obtener los datos reales de la página en memoria
+    extern int storage_block_size;
+    filesTag_memoria_t* fileTag = buscar_fileTag(archivo, tag);
+    if (!fileTag) {
+        log_error(logger, "[NOTIFICAR WRITE] FileTag no encontrado: %s:%s", archivo, tag);
+        return false;
+    }
+
+    // Traducir el número de bloque a dirección y leer la página completa
+    int direccion_logica = numero_bloque * storage_block_size;
+    direccion_fisica_t* dir_fisica = traducir_direccion(fileTag, direccion_logica);
+    if (!dir_fisica) {
+        log_error(logger, "[NOTIFICAR WRITE] Error al traducir dirección para bloque %d", numero_bloque);
+        return false;
+    }
+
+    // Leer la página completa desde la memoria del Worker
+    extern void* espacio_usuario;
+    void* direccion_frame = espacio_usuario + dir_fisica->nro_frame * storage_block_size;
+    char* datos_pagina = malloc(storage_block_size);
+    memcpy(datos_pagina, direccion_frame, storage_block_size);
+
+    // Liberar dirección física
+    free(dir_fisica);
+
     // Crear estructura y serializar
     t_storage_write write_op;
     write_op.query_id = query_id;
     write_op.archivo = archivo;
     write_op.tag = tag;
     write_op.numero_bloque = numero_bloque;
-    write_op.datos = datos;
+    write_op.datos = datos_pagina;
 
     char* payload;
     size_t payload_size;
@@ -1022,6 +1047,7 @@ bool notificar_escritura_storage(char* archivo, char* tag, int numero_bloque, ch
 
     free(payload);
     destroy_packet(packet);
+    free(datos_pagina);  // Liberar la memoria de los datos de la página
     return exito;
 }
 
