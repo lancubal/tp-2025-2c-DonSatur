@@ -219,7 +219,7 @@ bool ejecutar_write(t_instruccion* instruccion) {
 
     // Notificar la escritura al Storage
     if (!notificar_escritura_storage(instruccion->archivo, instruccion->tag,
-                                   numero_bloque, instruccion->datos, query_actual->query_id)) {
+                                   numero_bloque, query_actual->query_id)) {
         log_error(logger, "[EJECUTAR WRITE] Error al notificar escritura al Storage");
         return false;
     }
@@ -974,13 +974,12 @@ char* solicitar_datos_read_storage(char* archivo, char* tag, int numero_bloque, 
  * @param archivo Nombre del archivo donde escribir
  * @param tag Tag del archivo
  * @param numero_bloque Número del bloque donde escribir
- * @param datos Datos a escribir
  * @param query_id ID de la query actual
  * @return true si la operación fue exitosa, false en caso contrario
  */
-bool notificar_escritura_storage(char* archivo, char* tag, int numero_bloque, char* datos, int query_id) {
-    log_debug(logger, "Enviando solicitud WRITE al Storage: %s:%s bloque:%d datos:%.32s... query_id:%d",
-             archivo, tag, numero_bloque, datos, query_id);
+bool notificar_escritura_storage(char* archivo, char* tag, int numero_bloque, int query_id) {
+    log_debug(logger, "Enviando solicitud WRITE al Storage: %s:%s bloque:%d query_id:%d",
+             archivo, tag, numero_bloque, query_id);
 
     // Obtener los datos reales de la página en memoria
     extern int storage_block_size;

@@ -145,7 +145,7 @@ char* solicitar_datos_storage(char* archivo, int direccion_base, int tamaño);
  * @param query_id ID de la query actual
  * @return true si la operación fue exitosa
  */
-bool notificar_escritura_storage(char* archivo, char* tag, int numero_bloque, char* datos, int query_id);
+bool notificar_escritura_storage(char* archivo, char* tag, int numero_bloque, int query_id);
 
 /**
  * @brief Solicita crear un tag de un archivo al Storage
