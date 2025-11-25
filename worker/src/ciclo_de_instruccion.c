@@ -595,6 +595,12 @@ void ciclo_de_instruccion(t_worker_query_execution* query){
         if(!ejecutar_instruccion(instruccion)){
             log_error(logger, "Error al ejecutar instrucción en PC %d de la query ID %d",
                       query->program_counter, query->query_id);
+
+            // Notificar al Master que la query terminó con error
+            char error_msg[256];
+            snprintf(error_msg, sizeof(error_msg), "Error al ejecutar instrucción en PC %d", query->program_counter);
+            notificar_error_query(error_msg);
+
             liberar_instruccion(instruccion);
             break;
         }
@@ -992,8 +998,9 @@ bool notificar_escritura_storage(char* archivo, char* tag, int numero_bloque, in
     // Traducir el número de bloque a dirección y leer la página completa
     int direccion_logica = numero_bloque * storage_block_size;
     direccion_fisica_t* dir_fisica = traducir_direccion(fileTag, direccion_logica);
-    if (!dir_fisica) {
-        log_error(logger, "[NOTIFICAR WRITE] Error al traducir dirección para bloque %d", numero_bloque);
+    if (!dir_fisica || dir_fisica->nro_frame == -1) {
+        log_error(logger, "[NOTIFICAR WRITE] Error al traducir dirección para bloque %d - Acceso fuera de rango", numero_bloque);
+        if (dir_fisica) free(dir_fisica);
         return false;
     }
 
@@ -1326,6 +1333,55 @@ bool notificar_end_query() {
     } else {
         log_error(logger, "Error al notificar finalización de Query %d al Master", query_actual->query_id);
         exito = false;
+    }
+
+    // Liberar memoria
+    free(resultado.file_name);
+    free(resultado.tag);
+    free(resultado.datos);
+    free(payload);
+    destroy_packet(packet);
+
+    return exito;
+}
+
+/**
+ * @brief Notifica al Master que la query ha terminado con error
+ * @param error_message Mensaje descriptivo del error
+ * @return true si la notificación fue exitosa, false en caso contrario
+ */
+bool notificar_error_query(const char* error_message) {
+    log_info(logger, "Notificando al Master que la query terminó con error: %s", error_message);
+
+    // Obtener el query_id actual desde la query en ejecución
+    extern t_worker_query_execution* query_actual; // Definido en worker_conexion.c
+
+    if (query_actual == NULL) {
+        log_error(logger, "Error: No hay query actual para notificar ERROR");
+        return false;
+    }
+
+    // Crear resultado final indicando que la query terminó con error
+    t_query_result resultado;
+    resultado.file_name = string_duplicate("QUERY_ERROR");
+    resultado.tag = string_duplicate("ERROR");
+    resultado.datos = string_duplicate(error_message);
+
+    // Serializar el resultado
+    char* payload;
+    size_t payload_size;
+    serialize_query_result(&resultado, &payload, &payload_size);
+
+    // Crear y enviar packet con WORKER_FINISHED
+    t_packet* packet = create_packet(WORKER_FINISHED, payload_size, payload, NULL);
+
+    bool exito = false;
+    extern int socketMaster;
+    if (send_packet(socketMaster, packet)) {
+        log_info(logger, "Notificación de error de Query %d enviada al Master exitosamente", query_actual->query_id);
+        exito = true;
+    } else {
+        log_error(logger, "Error al notificar error de Query %d al Master", query_actual->query_id);
     }
 
     // Liberar memoria

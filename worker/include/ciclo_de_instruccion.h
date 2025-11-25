@@ -221,6 +221,13 @@ int obtener_block_size(void);
  */
 bool notificar_end_query(void);
 
+/**
+ * @brief Notifica al Master que la query terminó con error
+ * @param error_message Mensaje descriptivo del error
+ * @return true si la operación fue exitosa
+ */
+bool notificar_error_query(const char* error_message);
+
 // ==================== COMUNICACIÓN CON MASTER ====================
 
 /**

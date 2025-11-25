@@ -573,9 +573,10 @@ bool leer(filesTag_memoria_t* fileTag, int direccion_base, char* buffer, int byt
                   pagina_virtual, fileTag->file, fileTag->tag);
 
         direccion_fisica_t* dir_fisica = traducir_direccion(fileTag, direccion_base + i * storage_block_size);
-        if (dir_fisica == NULL) {
-            log_error(logger, "[LEER] Error al traducir dirección para %s:%s en iteración %d",
+        if (dir_fisica == NULL || dir_fisica->nro_frame == -1) {
+            log_error(logger, "[LEER] Error al traducir dirección para %s:%s en iteración %d - Acceso fuera de rango",
                       fileTag->file, fileTag->tag, i);
+            if (dir_fisica != NULL) free(dir_fisica);
             return false;
         }
         int offset = (i == 0) ? desplazamiento_inicial : 0;
@@ -614,9 +615,10 @@ bool escribir(filesTag_memoria_t* fileTag, int direccion_base, char* datos, int 
                   pagina_virtual, fileTag->file, fileTag->tag);
 
         direccion_fisica_t* dir_fisica = traducir_direccion(fileTag, direccion_base + i * storage_block_size);
-        if (dir_fisica == NULL) {
-            log_error(logger, "[ESCRIBIR] Error al traducir dirección para %s:%s en iteración %d",
+        if (dir_fisica == NULL || dir_fisica->nro_frame == -1) {
+            log_error(logger, "[ESCRIBIR] Error al traducir dirección para %s:%s en iteración %d - Acceso fuera de rango",
                       fileTag->file, fileTag->tag, i);
+            if (dir_fisica != NULL) free(dir_fisica);
             return false;
         }
         int offset = (i == 0) ? desplazamiento_inicial : 0;

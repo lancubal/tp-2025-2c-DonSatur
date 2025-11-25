@@ -31,6 +31,8 @@ else
     exit 1
 fi
 
+LOG_LEVEL="INFO"
+
 # Función para lanzar procesos en terminal
 launch_in_terminal() {
     local title="$1"
@@ -58,17 +60,17 @@ setup_configs() {
 PUERTO_ESCUCHA=9001
 ALGORITMO_PLANIFICACION=FIFO
 TIEMPO_AGING=0
-LOG_LEVEL=INFO
+LOG_LEVEL=$LOG_LEVEL
 EOF
 
     # Storage config
     cat > "$BASE_DIR/storage/storage.config" << EOF
 PUERTO_ESCUCHA=9002
-FRESH_START=FALSE
+FRESH_START=TRUE
 PUNTO_MONTAJE=/home/utnso/storage
 RETARDO_OPERACION=500
 RETARDO_ACCESO_BLOQUE=500
-LOG_LEVEL=INFO
+LOG_LEVEL=$LOG_LEVEL
 EOF
 
     # Worker config
@@ -81,20 +83,20 @@ TAM_MEMORIA=256
 RETARDO_MEMORIA=250
 ALGORITMO_REEMPLAZO=LRU
 PATH_QUERIES=$BASE_DIR
-LOG_LEVEL=INFO
+LOG_LEVEL=$LOG_LEVEL
 EOF
 
     # Query control config
     cat > "$BASE_DIR/query_control/query.config" << EOF
 IP_MASTER=127.0.0.1
 PUERTO_MASTER=9001
-LOG_LEVEL=INFO
+LOG_LEVEL=$LOG_LEVEL
 EOF
 
     # Superblock config
     mkdir -p "/home/utnso/storage"
     cat > "/home/utnso/storage/superblock.config" << EOF
-FS_SIZE=4096
+FS_SIZE=65536
 BLOCK_SIZE=16
 EOF
 }
