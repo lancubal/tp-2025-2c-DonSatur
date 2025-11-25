@@ -439,8 +439,32 @@ bool ejecutar_tag(t_instruccion* instruccion) {
              instruccion->archivo, instruccion->tag,
              instruccion->archivo_destino, instruccion->tag_destino);
 
-    return solicitar_tag_archivo(instruccion->archivo, instruccion->tag,
-                               instruccion->archivo_destino, instruccion->tag_destino);
+    // Primero notificar al Storage
+    bool resultado = solicitar_tag_archivo(instruccion->archivo, instruccion->tag,
+                                         instruccion->archivo_destino, instruccion->tag_destino);
+
+    if (resultado) {
+        // Si el TAG fue exitoso en Storage, copiar el FileTag en memoria del worker
+        filesTag_memoria_t* fileTag_origen = buscar_fileTag(instruccion->archivo, instruccion->tag);
+        if (fileTag_origen != NULL) {
+            // Crear una copia del FileTag origen con el nuevo archivo:tag de destino
+            if (inicializar_filetag(instruccion->archivo_destino, instruccion->tag_destino, fileTag_origen->tamanio)) {
+                log_debug(logger, "[EJECUTAR TAG] FileTag %s:%s copiado exitosamente a %s:%s en memoria del worker",
+                         instruccion->archivo, instruccion->tag,
+                         instruccion->archivo_destino, instruccion->tag_destino);
+            } else {
+                log_error(logger, "[EJECUTAR TAG] Error al crear FileTag %s:%s en memoria del worker",
+                         instruccion->archivo_destino, instruccion->tag_destino);
+                // El TAG fue exitoso en Storage, pero falló crear la estructura en memoria
+                // No retornamos false porque la operación fue exitosa en Storage
+            }
+        } else {
+            log_warning(logger, "[EJECUTAR TAG] FileTag origen %s:%s no encontrado en memoria del worker",
+                       instruccion->archivo, instruccion->tag);
+        }
+    }
+
+    return resultado;
 }
 
 /**

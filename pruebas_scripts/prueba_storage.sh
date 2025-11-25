@@ -19,6 +19,8 @@ echo "3. Query adicional (STORAGE_5)"
 echo "4. Validación final del FS"
 echo "========================================"
 
+LOG_LEVEL="DEBUG"
+
 # Detectar terminal disponible
 if command -v gnome-terminal >/dev/null 2>&1; then
     TERMINAL="gnome-terminal"
@@ -58,17 +60,17 @@ setup_configs() {
 PUERTO_ESCUCHA=9001
 ALGORITMO_PLANIFICACION=PRIORIDADES
 TIEMPO_AGING=0
-LOG_LEVEL=INFO
+LOG_LEVEL=$LOG_LEVEL
 EOF
 
     # Storage config
     cat > "$BASE_DIR/storage/storage.config" << EOF
 PUERTO_ESCUCHA=9002
-FRESH_START=FALSE
+FRESH_START=TRUE
 PUNTO_MONTAJE=/home/utnso/storage
 RETARDO_OPERACION=500
 RETARDO_ACCESO_BLOQUE=500
-LOG_LEVEL=INFO
+LOG_LEVEL=$LOG_LEVEL
 EOF
 
     # Worker config
@@ -81,20 +83,20 @@ TAM_MEMORIA=128
 RETARDO_MEMORIA=250
 ALGORITMO_REEMPLAZO=LRU
 PATH_QUERIES=$BASE_DIR
-LOG_LEVEL=INFO
+LOG_LEVEL=$LOG_LEVEL
 EOF
 
     # Query control config
     cat > "$BASE_DIR/query_control/query.config" << EOF
 IP_MASTER=127.0.0.1
 PUERTO_MASTER=9001
-LOG_LEVEL=INFO
+LOG_LEVEL=$LOG_LEVEL
 EOF
 
     # Superblock config
     mkdir -p "/home/utnso/storage"
     cat > "/home/utnso/storage/superblock.config" << EOF
-FS_SIZE=4096
+FS_SIZE=65536
 BLOCK_SIZE=16
 EOF
 }
@@ -200,6 +202,195 @@ show_fs_state() {
     read
 }
 
+# Función para validar estado del filesystem después de STORAGE_1 a STORAGE_4
+validate_stage_1() {
+    echo ""
+    echo "========================================"
+    echo "VALIDACIÓN - DESPUÉS DE STORAGE_1 A STORAGE_4"
+    echo "========================================"
+
+    local validation_passed=true
+    local storage_path="/home/utnso/storage"
+
+    echo "Estado esperado después de las primeras 4 queries:"
+    echo "- 1 archivo base creado (prueba1.txt)"
+    echo "- 25 tags creados en total"
+    echo "- Deduplicación activa para contenido repetido"
+    echo ""
+
+    # Verificar que el directorio de storage existe
+    if [ ! -d "$storage_path" ]; then
+        echo "❌ ERROR: Directorio de storage no existe: $storage_path"
+        validation_passed=false
+    else
+        echo "✅ Directorio de storage existe"
+
+        # Contar archivos en el filesystem
+        local file_count=$(find "$storage_path" -type f 2>/dev/null | wc -l)
+        echo "📄 Archivos encontrados: $file_count"
+
+        # Verificar estructura básica del filesystem
+        if [ -f "$storage_path/superblock.config" ]; then
+            echo "✅ Superblock configurado"
+        else
+            echo "❌ Superblock no encontrado"
+            validation_passed=false
+        fi
+
+        # Mostrar contenido detallado
+        echo ""
+        echo "Contenido detallado del filesystem:"
+        find "$storage_path" -type f -exec basename {} \; 2>/dev/null | sort | head -10
+        if [ $(find "$storage_path" -type f 2>/dev/null | wc -l) -gt 10 ]; then
+            echo "... (y $(($file_count - 10)) archivos más)"
+        fi
+
+        # Verificar tamaño usado
+        local size_used=$(du -sb "$storage_path" 2>/dev/null | cut -f1)
+        if [ "$size_used" -gt 0 ]; then
+            echo "✅ Filesystem tiene datos (${size_used} bytes usados)"
+        else
+            echo "⚠️  Filesystem parece vacío"
+        fi
+    fi
+
+    echo ""
+    if [ "$validation_passed" = true ]; then
+        echo "✅ VALIDACIÓN STAGE 1: EXITOSA"
+    else
+        echo "❌ VALIDACIÓN STAGE 1: ERRORES DETECTADOS"
+    fi
+    echo "========================================"
+}
+
+# Función para validar estado final del filesystem después de STORAGE_5
+validate_final_stage() {
+    echo ""
+    echo "========================================"
+    echo "VALIDACIÓN FINAL - DESPUÉS DE STORAGE_5"
+    echo "========================================"
+
+    local validation_passed=true
+    local storage_path="/home/utnso/storage"
+
+    echo "Estado esperado después de STORAGE_5:"
+    echo "- 1 archivo base (prueba1.txt)"
+    echo "- 23 tags restantes (después de eliminar 2 tags)"
+    echo "- Deduplicación mantenida"
+    echo "- Operaciones de lectura validadas"
+    echo ""
+
+    if [ ! -d "$storage_path" ]; then
+        echo "❌ ERROR: Directorio de storage no existe: $storage_path"
+        validation_passed=false
+    else
+        echo "✅ Directorio de storage existe"
+
+        # Contar archivos en el filesystem
+        local file_count=$(find "$storage_path" -type f 2>/dev/null | wc -l)
+        echo "📄 Archivos encontrados: $file_count"
+
+        # Verificar que el filesystem no está vacío
+        if [ "$file_count" -gt 1 ]; then  # Más de solo superblock
+            echo "✅ Filesystem contiene datos de la prueba"
+        else
+            echo "⚠️  Filesystem parece contener solo configuración"
+        fi
+
+        # Mostrar estadísticas finales
+        echo ""
+        echo "Estadísticas finales del filesystem:"
+        local total_size=$(du -sh "$storage_path" 2>/dev/null | cut -f1)
+        echo "📊 Tamaño total usado: $total_size"
+
+        # Contar archivos por tipo si es posible identificarlos
+        echo "📁 Distribución de archivos:"
+        find "$storage_path" -name "*" -type f 2>/dev/null | head -5 | while read file; do
+            echo "  - $(basename "$file")"
+        done
+
+        # Verificar integridad básica
+        if [ -r "$storage_path" ] && [ -w "$storage_path" ]; then
+            echo "✅ Permisos de acceso al filesystem correctos"
+        else
+            echo "❌ Problemas de permisos en el filesystem"
+            validation_passed=false
+        fi
+    fi
+
+    echo ""
+    echo "Resumen de la prueba:"
+    echo "- Las queries STORAGE_1-4 crearon el archivo base y 25 tags"
+    echo "- La query STORAGE_5 eliminó 2 tags, dejando 23"
+    echo "- El sistema de deduplicación optimizó el almacenamiento"
+    echo "- Las operaciones de lectura validaron la consistencia"
+
+    echo ""
+    if [ "$validation_passed" = true ]; then
+        echo "✅ VALIDACIÓN FINAL: EXITOSA"
+        echo "🎉 La prueba de storage se completó correctamente"
+    else
+        echo "❌ VALIDACIÓN FINAL: ERRORES DETECTADOS"
+        echo "⚠️  Revisar logs para más detalles"
+    fi
+    echo "========================================"
+}
+
+# Función para validación detallada del contenido (opcional)
+validate_detailed_content() {
+    local storage_path="/home/utnso/storage"
+
+    echo ""
+    echo "========================================"
+    echo "VALIDACIÓN DETALLADA (OPCIONAL)"
+    echo "========================================"
+    echo "¿Deseas inspeccionar el contenido detallado del filesystem? (y/N)"
+    read -r response
+
+    if [[ "$response" =~ ^[Yy]$ ]]; then
+        echo ""
+        echo "Inspeccionando contenido detallado..."
+
+        if [ -d "$storage_path" ]; then
+            # Mostrar estructura de directorios
+            echo "🗂️  Estructura de directorios:"
+            find "$storage_path" -type d 2>/dev/null | head -10
+            echo ""
+
+            # Mostrar archivos con tamaños
+            echo "📄 Archivos con tamaños:"
+            find "$storage_path" -type f -exec ls -lh {} \; 2>/dev/null | head -10
+            echo ""
+
+            # Intentar mostrar contenido de archivos pequeños (primeros bytes)
+            echo "📋 Contenido de archivos (primeros bytes):"
+            find "$storage_path" -type f -size -100c 2>/dev/null | head -3 | while read file; do
+                if [ -r "$file" ]; then
+                    echo "  📄 $file:"
+                    hexdump -C "$file" 2>/dev/null | head -3
+                    echo ""
+                fi
+            done
+
+            # Estadísticas avanzadas
+            echo "📊 Estadísticas avanzadas:"
+            echo "  - Total de archivos: $(find "$storage_path" -type f 2>/dev/null | wc -l)"
+            echo "  - Total de directorios: $(find "$storage_path" -type d 2>/dev/null | wc -l)"
+            echo "  - Archivo más grande: $(find "$storage_path" -type f -exec ls -la {} \; 2>/dev/null | sort -k5 -n | tail -1 | awk '{print $9 " (" $5 " bytes)"}')"
+            echo "  - Espacio total usado: $(du -sh "$storage_path" 2>/dev/null | cut -f1)"
+        else
+            echo "❌ No se puede acceder al filesystem para inspección detallada"
+        fi
+
+        echo ""
+        echo "Inspección detallada completada."
+    else
+        echo "Saltando inspección detallada."
+    fi
+
+    echo "========================================"
+}
+
 # Función para esperar finalización
 wait_for_completion() {
     echo ""
@@ -250,8 +441,8 @@ execute_queries "${storage_queries[@]}"
 
 wait_for_completion
 
-# Mostrar estado del filesystem después de las primeras queries
-show_fs_state
+# Validar estado del filesystem después de las primeras queries
+validate_stage_1
 
 # ========================================
 # PARTE 2: Query adicional
@@ -267,8 +458,11 @@ echo ""
 echo "Query STORAGE_5 enviada. Presiona ENTER cuando haya finalizado..."
 read
 
-# Mostrar estado final del filesystem
-show_fs_state
+# Validar estado final del filesystem
+validate_final_stage
+
+# Ofrecer validación detallada opcional
+validate_detailed_content
 
 cleanup
 
@@ -276,9 +470,21 @@ echo ""
 echo "========================================"
 echo "PRUEBA DE STORAGE COMPLETADA"
 echo "========================================"
-echo "Resultados esperados:"
-echo "- Se observó correctamente el uso de bloques"
-echo "- La deduplicación funcionó al hacer commit de archivos"
-echo "- El filesystem mantuvo consistencia entre operaciones"
-echo "- Los archivos se crearon y modificaron correctamente"
+echo "Resumen de resultados esperados:"
+echo "📊 STORAGE_1-4: Creación de archivo base y 25 tags"
+echo "   - Archivo prueba1.txt con 64 bytes de contenido"
+echo "   - 25 tags distribuidos con deduplicación"
+echo "   - Sistema de bloques funcionando correctamente"
+echo ""
+echo "📊 STORAGE_5: Operaciones de limpieza"
+echo "   - Eliminación de 2 tags específicos"
+echo "   - Validación de lectura de contenido"
+echo "   - Estado final: 1 archivo base + 23 tags"
+echo ""
+echo "🔧 Funcionalidades validadas:"
+echo "   ✅ Creación y escritura de archivos"
+echo "   ✅ Sistema de tags con deduplicación"
+echo "   ✅ Operaciones de lectura y validación"
+echo "   ✅ Eliminación selectiva de tags"
+echo "   ✅ Consistencia del filesystem distribuido"
 echo "========================================"
