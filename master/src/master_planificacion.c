@@ -240,23 +240,38 @@ void* hilo_planificacion(void* arg) {
                      estado_planificador.hay_queries_ready ? "SÍ" : "NO",
                      estado_planificador.hay_workers_disponibles ? "SÍ" : "NO");
 
-            // pthread_cond_wait(): libera el mutex, se duerme, y cuando lo despiertan retoma el mutex
-            pthread_cond_wait(&estado_planificador.cond_trabajo_disponible, &estado_planificador.mutex_estado);
-        }
+        // pthread_cond_wait(): libera el mutex, se duerme, y cuando lo despiertan retoma el mutex
+        pthread_cond_wait(&estado_planificador.cond_trabajo_disponible, &estado_planificador.mutex_estado);
 
-        // Si el planificador no está activo, terminar
-        if (!estado_planificador.planificador_activo) {
-            pthread_mutex_unlock(&estado_planificador.mutex_estado);
-            break;
-        }
+        // IMPORTANTE: Reevaluar estado después de despertar para evitar race conditions
+        // Los valores cached pueden estar desactualizados
+        pthread_mutex_lock(&mutex_lista_querys);
+        estado_planificador.hay_queries_ready = evaluar_hay_queries_ready();
+        pthread_mutex_unlock(&mutex_lista_querys);
 
-        log_debug(logger, "[PLANIFICADOR] ¡Trabajo disponible detectado! Procesando asignación...");
+        pthread_mutex_lock(&mutex_lista_workers);
+        estado_planificador.hay_workers_disponibles = evaluar_hay_workers_disponibles();
+        pthread_mutex_unlock(&mutex_lista_workers);
 
-        // Liberar el mutex del estado mientras procesamos (para no bloquear notificaciones)
+        log_debug(logger, "[PLANIFICADOR] Estado reevaluado después de despertar - Queries ready: %s, Workers disponibles: %s",
+                 estado_planificador.hay_queries_ready ? "SÍ" : "NO",
+                 estado_planificador.hay_workers_disponibles ? "SÍ" : "NO");
+    }
+
+    // Si el planificador no está activo, terminar
+    if (!estado_planificador.planificador_activo) {
         pthread_mutex_unlock(&estado_planificador.mutex_estado);
+        break;
+    }
 
-        // Procesar asignación de query a worker
-        procesar_asignacion_query_worker();
+    // Hay trabajo disponible para procesar
+    log_debug(logger, "[PLANIFICADOR] ¡Trabajo disponible detectado! Procesando asignación...");
+
+    // Liberar el mutex del estado mientras procesamos (para no bloquear notificaciones)
+    pthread_mutex_unlock(&estado_planificador.mutex_estado);
+
+    // Procesar asignación de query a worker
+    procesar_asignacion_query_worker();
     }
 
     log_info(logger, "Hilo de planificación terminado");
@@ -665,16 +680,13 @@ void completar_desalojo_query(int query_id, int program_counter, int worker_sock
         return;
     }
 
-    // Guardar PC y cambiar estado a READY usando la función optimizada
+    // Guardar PC antes de cambiar estado
     query_desalojada->program_counter = program_counter;
-    t_query_estado estado_anterior = query_desalojada->estado;
-    query_desalojada->estado = QUERY_READY;
-    query_desalojada->tiempo_llegada_ready = time(NULL); // Para aging
-
-    log_debug(logger, "Query %d cambió de estado: %s -> %s",
-              query_desalojada->query_id, estados_query_to_string(estado_anterior), estados_query_to_string(QUERY_READY));
 
     pthread_mutex_unlock(&mutex_lista_querys);
+
+    // Cambiar estado a READY usando la función thread-safe que notifica al planificador
+    cambiar_estado_query(query_desalojada, QUERY_READY);
 
     // Liberar worker y remover asignación
     pthread_mutex_lock(&mutex_asignaciones);
@@ -699,7 +711,8 @@ void completar_desalojo_query(int query_id, int program_counter, int worker_sock
 
     log_info(logger, "Query %d desalojada exitosamente. PC guardado: %d", query_id, program_counter);
 
-    // Notificar que la query desalojada ahora está READY y el worker está disponible
+    // NOTA: cambiar_estado_query() ya notificó al planificador,
+    // esta llamada es redundante pero asegura que el planificador sea despertado
     notificar_query_ready();
     log_debug(logger, "[PLANIFICADOR] Notificado trabajo disponible tras completar desalojo de Query %d", query_id);
 }

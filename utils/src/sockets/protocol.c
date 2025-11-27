@@ -91,15 +91,17 @@ bool send_packet(int fd, t_packet *packet)
     size_t size;
     serialize_packet(packet, &buffer, &size);
 
+    // Uso MSG_NOSIGNAL para evitar señales SIGPIPE en caso de que el peer cierre la conexión
+
     // Enviar el tamaño del paquete
-    if (send(fd, &size, sizeof(size_t), 0) < 0)
+    if (send(fd, &size, sizeof(size_t), MSG_NOSIGNAL) < 0)
     {
         log_error(logger, "Error al enviar el paquete: %s", strerror(errno));
         return false;
     }
 
     // Enviar el paquete
-    if (send(fd, buffer, size, 0) < 0)
+    if (send(fd, buffer, size, MSG_NOSIGNAL) < 0)
     {
         log_error(logger, "Error al enviar el paquete: %s", strerror(errno));
         return false;

@@ -242,6 +242,16 @@ storage_error_t manejar_storage_tag(int query_id, const char* archivo_origen, co
         return STORAGE_ERROR_FILE_TAG_INEXISTENTE;
     }
 
+    // Cargar metadata del archivo origen
+    tag_metadata_t* metadata_origen = NULL;
+    if (!cargar_tag_metadata(archivo_origen, tag_origen, &metadata_origen)) {
+        storage_log_error(logger, STORAGE_ERROR_FILESYSTEM_ERROR,
+                        string_from_format("Error al cargar metadata de %s:%s", archivo_origen, tag_origen));
+        return STORAGE_ERROR_FILESYSTEM_ERROR;
+    }
+
+    liberar_tag_metadata(metadata_origen);
+
     // Verificar que el tag destino no exista ya
     if (existe_tag(archivo_destino, tag_destino)) {
         storage_log_error(logger, STORAGE_ERROR_FILE_TAG_PREEXISTENTE,

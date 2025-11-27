@@ -16,6 +16,13 @@
 #include <semaphore.h>
 #include <commons/collections/list.h>
 #include <utils/module_tads.h>
+#include <sys/select.h>
+#include <sys/time.h>
+#include <arpa/inet.h>
+#include <unistd.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 
 
@@ -42,7 +49,7 @@ t_query_conectada* buscar_query_por_socket(int socket_fd);
 
 // Funciones para manejar la lista de workers
 void inicializar_lista_workers();
-void agregar_worker_conectado(int socket_fd, char* worker_id);
+void agregar_worker_conectado_sin_notificar(int socket_fd, char* worker_id);
 void remover_worker_conectado(int socket_fd);
 void liberar_lista_workers();
 t_worker_conectado* buscar_worker_por_socket(int socket_fd);

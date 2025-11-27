@@ -195,7 +195,7 @@ echo "========================================"
 echo "PARTE 1: Algoritmo CLOCK-M"
 echo "========================================"
 
-setup_configs "CLOCK-M" "TRUE"
+setup_configs "CLOCK-M" "FALSE"
 launch_system
 
 echo "Esperando estabilización del sistema..."

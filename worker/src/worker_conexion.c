@@ -68,75 +68,166 @@ int storage_block_size = 0;
 bool realizar_handshake_storage() {
     log_debug(logger, "Realizando handshake con STORAGE...");
 
+    const int MAX_REINTENTOS = 3;
+    const int TIMEOUT_SEGUNDOS = 5;
+
     // Convertir worker_id string a int para el nuevo handshake
     int worker_id_int = atoi(worker_id);
 
-    // Usar el nuevo handshake específico de Worker que incluye worker_id como int
-    t_packet* packet = create_packet(STORAGE_WORKER_HANDSHAKE, sizeof(int), &worker_id_int, NULL);
-    if (!send_packet(socketStorage, packet)) {
-        log_error(logger, "ERROR: No se pudo enviar handshake al STORAGE");
-        destroy_packet(packet);
-        return false;
-    }
-    destroy_packet(packet);
+    for (int intento = 1; intento <= MAX_REINTENTOS; intento++) {
+        log_debug(logger, "Intento %d/%d de handshake con STORAGE", intento, MAX_REINTENTOS);
 
-    // Esperar respuesta con el block_size
-    t_packet* respuesta = malloc(sizeof(t_packet));
-    if (recv_packet(socketStorage, respuesta)) {
-        if (respuesta->op_code == OK) {
-            // Deserializar la respuesta del handshake para obtener el block_size
-            t_storage_handshake_response response;
-            deserialize_storage_handshake_response((char*)respuesta->payload, respuesta->payload_size, &response);
+        // Configurar timeout para el socket
+        struct timeval timeout;
+        timeout.tv_sec = TIMEOUT_SEGUNDOS;
+        timeout.tv_usec = 0;
 
-            storage_block_size = response.block_size;
+        if (setsockopt(socketStorage, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) < 0) {
+            log_warning(logger, "No se pudo configurar timeout para STORAGE");
+        }
 
-            log_debug(logger, "Handshake con STORAGE completado exitosamente. Block size: %d bytes", storage_block_size);
-            free(respuesta->payload);
-            free(respuesta);
-            return true;
-        } else {
-            log_error(logger, "ERROR: Handshake con STORAGE falló - código: %d", respuesta->op_code);
-            free(respuesta->payload);
-            free(respuesta);
+        // Usar el nuevo handshake específico de Worker que incluye worker_id como int
+        t_packet* packet = create_packet(STORAGE_WORKER_HANDSHAKE, sizeof(int), &worker_id_int, NULL);
+        if (!send_packet(socketStorage, packet)) {
+            log_error(logger, "ERROR: No se pudo enviar handshake al STORAGE (intento %d/%d)", intento, MAX_REINTENTOS);
+            destroy_packet(packet);
+
+            if (intento < MAX_REINTENTOS) {
+                log_info(logger, "Reintentando handshake con STORAGE en 2 segundos...");
+                sleep(2);
+                continue;
+            }
             return false;
         }
-    } else {
-        log_error(logger, "ERROR: No se recibió respuesta del STORAGE");
-        free(respuesta);
-        return false;
+        destroy_packet(packet);
+
+        // Esperar respuesta con el block_size
+        t_packet* respuesta = malloc(sizeof(t_packet));
+        if (recv_packet(socketStorage, respuesta)) {
+            if (respuesta->op_code == OK) {
+                // Deserializar la respuesta del handshake para obtener el block_size
+                t_storage_handshake_response response;
+                deserialize_storage_handshake_response((char*)respuesta->payload, respuesta->payload_size, &response);
+
+                storage_block_size = response.block_size;
+
+                log_info(logger, "Handshake con STORAGE completado exitosamente. Block size: %d bytes (intento %d/%d)",
+                        storage_block_size, intento, MAX_REINTENTOS);
+                free(respuesta->payload);
+                free(respuesta);
+
+                // Restaurar timeout a valores normales
+                timeout.tv_sec = 0;
+                timeout.tv_usec = 0;
+                setsockopt(socketStorage, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+
+                return true;
+            } else {
+                log_error(logger, "ERROR: Handshake con STORAGE falló - código: %d (intento %d/%d)",
+                         respuesta->op_code, intento, MAX_REINTENTOS);
+                free(respuesta->payload);
+                free(respuesta);
+
+                if (intento < MAX_REINTENTOS) {
+                    log_info(logger, "Reintentando handshake con STORAGE en 2 segundos...");
+                    sleep(2);
+                    continue;
+                }
+                return false;
+            }
+        } else {
+            log_error(logger, "ERROR: No se recibió respuesta del STORAGE o timeout alcanzado (intento %d/%d)",
+                     intento, MAX_REINTENTOS);
+            free(respuesta);
+
+            if (intento < MAX_REINTENTOS) {
+                log_info(logger, "Reintentando handshake con STORAGE en 2 segundos...");
+                sleep(2);
+                continue;
+            }
+            return false;
+        }
     }
+
+    log_error(logger, "ERROR: Handshake con STORAGE falló después de %d intentos", MAX_REINTENTOS);
+    return false;
 }
 
 bool realizar_handshake(int socket, OP_CODES op_code, const char* module_name) {
     log_debug(logger, "Realizando handshake con %s...", module_name);
 
-    t_packet* packet = create_packet(op_code, strlen(worker_id) + 1, worker_id, NULL);
-    if (!send_packet(socket, packet)) {
-        log_error(logger, "ERROR: No se pudo enviar handshake al %s", module_name);
-        destroy_packet(packet);
-        return false;
-    }
-    destroy_packet(packet);
+    const int MAX_REINTENTOS = 3;
+    const int TIMEOUT_SEGUNDOS = 5;
 
-    // Esperar respuesta
-    t_packet* respuesta = malloc(sizeof(t_packet));
-    if (recv_packet(socket, respuesta)) {
-        if (respuesta->op_code == OK) {
-            log_debug(logger, "Handshake con %s completado exitosamente", module_name);
-            free(respuesta->payload);
-            free(respuesta);
-            return true;
-        } else {
-            log_error(logger, "ERROR: Handshake con %s falló - código: %d", module_name, respuesta->op_code);
-            free(respuesta->payload);
-            free(respuesta);
+    for (int intento = 1; intento <= MAX_REINTENTOS; intento++) {
+        log_debug(logger, "Intento %d/%d de handshake con %s", intento, MAX_REINTENTOS, module_name);
+
+        // Configurar timeout para el socket
+        struct timeval timeout;
+        timeout.tv_sec = TIMEOUT_SEGUNDOS;
+        timeout.tv_usec = 0;
+
+        if (setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) < 0) {
+            log_warning(logger, "No se pudo configurar timeout para %s", module_name);
+        }
+
+        t_packet* packet = create_packet(op_code, strlen(worker_id) + 1, worker_id, NULL);
+        if (!send_packet(socket, packet)) {
+            log_error(logger, "ERROR: No se pudo enviar handshake al %s (intento %d/%d)", module_name, intento, MAX_REINTENTOS);
+            destroy_packet(packet);
+
+            if (intento < MAX_REINTENTOS) {
+                log_info(logger, "Reintentando handshake con %s en 2 segundos...", module_name);
+                sleep(2);
+                continue;
+            }
             return false;
         }
-    } else {
-        log_error(logger, "ERROR: No se recibió respuesta del %s", module_name);
-        free(respuesta);
-        return false;
+        destroy_packet(packet);
+
+        // Esperar respuesta con timeout
+        t_packet* respuesta = malloc(sizeof(t_packet));
+        if (recv_packet(socket, respuesta)) {
+            if (respuesta->op_code == OK) {
+                log_info(logger, "Handshake con %s completado exitosamente (intento %d/%d)", module_name, intento, MAX_REINTENTOS);
+                free(respuesta->payload);
+                free(respuesta);
+
+                // Restaurar timeout a valores normales (sin timeout)
+                timeout.tv_sec = 0;
+                timeout.tv_usec = 0;
+                setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+
+                return true;
+            } else {
+                log_error(logger, "ERROR: Handshake con %s falló - código: %d (intento %d/%d)",
+                         module_name, respuesta->op_code, intento, MAX_REINTENTOS);
+                free(respuesta->payload);
+                free(respuesta);
+
+                if (intento < MAX_REINTENTOS) {
+                    log_info(logger, "Reintentando handshake con %s en 2 segundos...", module_name);
+                    sleep(2);
+                    continue;
+                }
+                return false;
+            }
+        } else {
+            log_error(logger, "ERROR: No se recibió respuesta del %s o timeout alcanzado (intento %d/%d)",
+                     module_name, intento, MAX_REINTENTOS);
+            free(respuesta);
+
+            if (intento < MAX_REINTENTOS) {
+                log_info(logger, "Reintentando handshake con %s en 2 segundos...", module_name);
+                sleep(2);
+                continue;
+            }
+            return false;
+        }
     }
+
+    log_error(logger, "ERROR: Handshake con %s falló después de %d intentos", module_name, MAX_REINTENTOS);
+    return false;
 }
 
 // ==================== FUNCIONES DE INICIALIZACIÓN ====================
@@ -387,17 +478,14 @@ void esperar_mensajes_master()
                                 query_actual->query_id);
 
                         // Marcar cancelación pendiente - será verificada en el ciclo de instrucción
+                        // IMPORTANTE: NO liberamos query_actual aca para evitar race condition
+                        // El thread de ejecución la liberará cuando detecte la cancelación
                         cancelacion_pendiente = true;
 
                         // Notificar al Master que la query fue cancelada
                         notificar_query_cancelada(query_actual->query_id);
 
-                        // Limpiar query actual
-                        free(query_actual->path_archivo);
-                        free(query_actual);
-                        query_actual = NULL;
-
-                        log_info(logger, "Query %d cancelada por solicitud del MASTER", query_id_a_cancelar);
+                        log_info(logger, "Query %d marcada para cancelación por solicitud del MASTER", query_id_a_cancelar);
                     } else if (query_actual != NULL) {
                         log_warning(logger, "Solicitud de cancelación para Query %d, pero ejecutando Query %d - ignorando",
                                    query_id_a_cancelar, query_actual->query_id);

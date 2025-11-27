@@ -14,6 +14,8 @@
 #include "sockets/protocol.h"
 #include "sockets/client.h"
 #include <semaphore.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 extern char *worker_id;
 extern int storage_block_size;

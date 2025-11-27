@@ -222,8 +222,21 @@ void inicializar_lista_workers() {
  * para que pueda asignar queries pendientes.
  */
 
-void agregar_worker_conectado(int socket_fd, char* worker_id) {
+void agregar_worker_conectado_sin_notificar(int socket_fd, char* worker_id) {
     pthread_mutex_lock(&mutex_lista_workers);
+
+    // Verificar si ya existe un worker con este socket
+    bool _worker_existe(void* elemento) {
+        t_worker_conectado* worker = (t_worker_conectado*)elemento;
+        return worker->socket_fd == socket_fd;
+    }
+
+    t_worker_conectado* worker_existente = list_find(lista_workers_conectados, _worker_existe);
+    if (worker_existente != NULL) {
+        log_warning(logger, "Worker con socket %d ya existe - ignorando duplicado", socket_fd);
+        pthread_mutex_unlock(&mutex_lista_workers);
+        return;
+    }
 
     t_worker_conectado* nuevo_worker = malloc(sizeof(t_worker_conectado));
     nuevo_worker->socket_fd = socket_fd;
@@ -240,10 +253,8 @@ void agregar_worker_conectado(int socket_fd, char* worker_id) {
 
     pthread_mutex_unlock(&mutex_lista_workers);
 
-    // Notificar al planificador que hay un worker disponible
-    // Esto disparará la planificación de queries pendientes
-    log_debug(logger, "Notificando al planificador sobre nuevo worker disponible");
-    notificar_worker_disponible();
+    // NO notificar al planificador, se hará después del handshake exitoso
+    log_debug(logger, "Worker agregado a la lista, esperando completar handshake antes de notificar");
 }
 
 void remover_worker_conectado(int socket_fd) {
@@ -467,6 +478,54 @@ void notificar_error_query(int query_socket_fd, char* mensaje_error) {
 }
 
 /**
+ * @brief Limpia queries huérfanas que quedaron en estado EXEC sin worker asignado
+ * Necesario para cuando se desconecta un worker
+ */
+void limpiar_queries_huerfanas_por_worker(int worker_socket_fd) {
+    pthread_mutex_lock(&mutex_lista_querys);
+
+    int queries_limpiadas = 0;
+
+    // Revisar todas las queries y limpiar SOLO las que estaban asignadas a ESTE worker
+    int total_queries = list_size(lista_querys_conectadas);
+    for (int i = 0; i < total_queries; i++) {
+        t_query_conectada* query = list_get(lista_querys_conectadas, i);
+
+        // Verificar si está en EXEC y tiene asignación con ESTE worker específico
+        if (query->estado == QUERY_EXEC) {
+            pthread_mutex_lock(&mutex_asignaciones);
+
+            bool asignada_a_este_worker = false;
+            for (int j = 0; j < list_size(lista_asignaciones); j++) {
+                t_query_worker_asignacion* asignacion = list_get(lista_asignaciones, j);
+                // CRÍTICO: SOLO marcar como huérfana si estaba asignada a ESTE worker que se desconectó
+                if (asignacion->query_id == query->query_id && asignacion->worker_socket_fd == worker_socket_fd) {
+                    asignada_a_este_worker = true;
+                    break;
+                }
+            }
+
+            pthread_mutex_unlock(&mutex_asignaciones);
+
+            // SOLO si estaba asignada a este worker, marcarla como READY para replanificar
+            if (asignada_a_este_worker) {
+                log_info(logger, "## [LIMPIEZA] Query %d estaba asignada al worker desconectado - regresando a READY", query->query_id);
+                query->estado = QUERY_READY;
+                queries_limpiadas++;
+            }
+        }
+    }
+
+    pthread_mutex_unlock(&mutex_lista_querys);
+
+    if (queries_limpiadas > 0) {
+        log_info(logger, "## [LIMPIEZA] %d queries huérfanas regresadas a READY para replanificación", queries_limpiadas);
+        // Notificar al planificador para procesar queries READY
+        notificar_worker_disponible();
+    }
+}
+
+/**
  * @brief Maneja la desconexión inesperada de un worker
  * @param worker_socket_fd Socket del worker desconectado
  *
@@ -506,6 +565,9 @@ void manejar_desconexion_worker(int worker_socket_fd) {
         // Remover la asignación
         remover_asignacion_por_query(asignacion->query_id);
     }
+
+    // CRÍTICO: Limpiar queries huérfanas antes de remover el worker
+    limpiar_queries_huerfanas_por_worker(worker_socket_fd);
 
     // Remover el worker de la lista y obtener cantidad actualizada
     remover_worker_conectado(worker_socket_fd);
@@ -609,44 +671,94 @@ void manejar_cancelacion_query(t_query_conectada* query) {
             cambiar_estado_query(query, QUERY_EXIT);
             break;
 
-        case QUERY_EXEC:
-            // Buscar la asignación para encontrar el worker
-            t_query_worker_asignacion* asignacion = buscar_asignacion_por_query(query->socket_fd);
+        case QUERY_EXEC: {
+            // CRÍTICO: Proteger todo el bloque de búsqueda y lectura de asignación con mutex
+            // para evitar use-after-free si otro thread elimina la asignación concurrentemente
+            pthread_mutex_lock(&mutex_asignaciones);
+
+            // Buscar la asignación MIENTRAS tenemos el mutex
+            t_query_worker_asignacion* asignacion = NULL;
+            for (int i = 0; i < list_size(lista_asignaciones); i++) {
+                t_query_worker_asignacion* a = list_get(lista_asignaciones, i);
+                if (a->query_socket_fd == query->socket_fd) {
+                    asignacion = a;
+                    break;
+                }
+            }
+
             if (asignacion != NULL) {
-                log_info(logger, "Cancelando Query %d en estado EXEC - notificando desalojo al Worker", query->query_id);
+                // Copiar valores necesarios MIENTRAS tenemos el mutex
+                int worker_socket_fd = asignacion->worker_socket_fd;
+                int query_id = query->query_id;
+
+                pthread_mutex_unlock(&mutex_asignaciones);
+
+                // Validar que el socket es válido antes de usarlo
+                if (worker_socket_fd <= 0) {
+                    log_error(logger, "Query %d tiene asignación con socket inválido %d - probablemente worker ya desconectado",
+                             query_id, worker_socket_fd);
+                    cambiar_estado_query(query, QUERY_EXIT);
+                    break;
+                }
+
+                log_info(logger, "Cancelando Query %d en estado EXEC - notificando desalojo al Worker (socket %d)",
+                         query_id, worker_socket_fd);
 
                 // Notificar al worker que debe desalojar la query
-                notificar_desalojo_worker(asignacion->worker_socket_fd, query);
+                notificar_desalojo_worker(worker_socket_fd, query);
 
                 // Cambiar estado a EXIT
                 cambiar_estado_query(query, QUERY_EXIT);
 
-                // Marcar worker como disponible
-                marcar_worker_disponible(asignacion->worker_socket_fd);
+                // Marcar worker como disponible (usa la copia del socket)
+                marcar_worker_disponible(worker_socket_fd);
 
-                // Remover asignación
-                remover_asignacion_por_query(query->query_id);
+                // Remover asignación (usa la copia del query_id)
+                remover_asignacion_por_query(query_id);
             } else {
+                pthread_mutex_unlock(&mutex_asignaciones);
                 log_debug(logger, "Query %d en estado EXEC sin asignación activa - ya terminó normalmente", query->query_id);
                 cambiar_estado_query(query, QUERY_EXIT);
             }
             break;
+        }
 
-        case QUERY_DESALOJANDO:
+        case QUERY_DESALOJANDO: {
             log_info(logger, "Cancelando Query %d en estado DESALOJANDO - cambio directo a EXIT", query->query_id);
             cambiar_estado_query(query, QUERY_EXIT);
 
-            // Buscar la asignación para encontrar el worker
-            t_query_worker_asignacion* asignacion_desalojando = buscar_asignacion_por_query(query->socket_fd);
+            // CRÍTICO: Proteger búsqueda y lectura de asignación con mutex
+            pthread_mutex_lock(&mutex_asignaciones);
+
+            t_query_worker_asignacion* asignacion_desalojando = NULL;
+            for (int i = 0; i < list_size(lista_asignaciones); i++) {
+                t_query_worker_asignacion* a = list_get(lista_asignaciones, i);
+                if (a->query_socket_fd == query->socket_fd) {
+                    asignacion_desalojando = a;
+                    break;
+                }
+            }
 
             if (asignacion_desalojando != NULL) {
-                // Marcar worker como disponible
-                marcar_worker_disponible(asignacion_desalojando->worker_socket_fd);
+                // Copiar valores necesarios MIENTRAS tenemos el mutex
+                int worker_socket_fd = asignacion_desalojando->worker_socket_fd;
+                int query_id = query->query_id;
 
-                // Remover asignación
-                remover_asignacion_por_query(query->query_id);
+                pthread_mutex_unlock(&mutex_asignaciones);
+
+                // Validar que el socket es válido
+                if (worker_socket_fd > 0) {
+                    // Marcar worker como disponible (usa la copia del socket)
+                    marcar_worker_disponible(worker_socket_fd);
+                }
+
+                // Remover asignación (usa la copia del query_id)
+                remover_asignacion_por_query(query_id);
+            } else {
+                pthread_mutex_unlock(&mutex_asignaciones);
             }
             break;
+        }
 
         case QUERY_EXIT:
             log_debug(logger, "Query %d ya estaba en estado EXIT - no se requiere cancelación", query->query_id);
@@ -756,11 +868,20 @@ void reenviar_mensaje_a_query(int worker_socket_fd, t_packet* mensaje) {
     log_debug(logger, "Reenviando mensaje de Worker %d a Query %d",
               asignacion->worker_numero, asignacion->query_id);
 
+    // Copiar valores antes de cualquier operación que pueda eliminar la asignación
+    int query_socket_fd = asignacion->query_socket_fd;
+    int query_id = asignacion->query_id;
+
     // Reenviar el mensaje a la query correspondiente
-    if (send_packet(asignacion->query_socket_fd, mensaje)) {
-        log_debug(logger, "Mensaje reenviado exitosamente a Query %d", asignacion->query_id);
+    if (send_packet(query_socket_fd, mensaje)) {
+        log_debug(logger, "Mensaje reenviado exitosamente a Query %d", query_id);
     } else {
-        log_error(logger, "Error al reenviar mensaje a Query %d", asignacion->query_id);
+        // Broken pipe: la query se desconectó antes de que el worker termine
+        log_debug(logger, "Query %d desconectada - removiendo asignación (Worker continuará hasta recibir WORKER_FINISHED)", query_id);
+
+        // Remover asignación para evitar intentos adicionales de reenvío
+        // El Worker eventualmente enviará WORKER_FINISHED y limpiará correctamente
+        remover_asignacion_por_query(query_id);
     }
 }
 
@@ -826,8 +947,8 @@ void procesar_conexion(void *void_args)
             char* id = strdup((char*)packet->payload);
             log_info(logger, "WORKER HANDSHAKE '%s' conectando en socket: %d", id, cliente_socket);
 
-            // Agregar el worker a la lista y notificar al planificador
-            agregar_worker_conectado(cliente_socket, id);
+            // Agregar el worker a la lista SIN notificar aún al planificador
+            agregar_worker_conectado_sin_notificar(cliente_socket, id);
 
             log_info(logger, "Worker '%s' conectado exitosamente - el planificador replanificará queries pendientes", id);
 
@@ -838,7 +959,17 @@ void procesar_conexion(void *void_args)
             ack_packet->op_code = OK;
             ack_packet->payload_size = 0;
             ack_packet->payload = NULL;
-            send_packet(cliente_socket, ack_packet);
+
+            if (send_packet(cliente_socket, ack_packet) > 0) {
+                // Solo notificar al planificador si el ACK se envió exitosamente
+                log_debug(logger, "Handshake completado exitosamente, notificando al planificador");
+                notificar_worker_disponible();
+            } else {
+                log_error(logger, "Error enviando ACK al Worker '%s', no notificando al planificador", id);
+                // Si falla el ACK, remover el worker que acabamos de agregar
+                remover_worker_conectado(cliente_socket);
+            }
+
             free(ack_packet->payload);
             free(ack_packet);
             break;
@@ -933,30 +1064,8 @@ void procesar_conexion(void *void_args)
                      worker_result->datos,
                      strlen(worker_result->datos) > 50 ? "..." : "");
 
-            // Crear un paquete QUERY_FINISHED para reenviar a la query
-            // (contiene la estructura t_query_result completa: file_name, tag, datos)
-            t_packet* query_packet = malloc(sizeof(t_packet));
-            query_packet->op_code = QUERY_FINISHED;
-            query_packet->payload_size = packet->payload_size;
-            if (packet->payload_size > 0) {
-                query_packet->payload = malloc(packet->payload_size);
-                memcpy(query_packet->payload, packet->payload, packet->payload_size);
-            } else {
-                query_packet->payload = NULL;
-            }
-
-            // Reenviar mensaje a la query correspondiente
-            reenviar_mensaje_a_query(cliente_socket, query_packet);
-
-            // Liberar recursos
-            free(worker_result->file_name);
-            free(worker_result->tag);
-            free(worker_result->datos);
-            free(worker_result);
-            free(query_packet->payload);
-            free(query_packet);
-
-            // Remover la asignación y cambiar estados
+            // CRÍTICO: Cambiar estado a EXIT ANTES de reenviar resultado
+            // para evitar race condition si Query Control se desconecta durante el reenvío
             t_query_worker_asignacion* asignacion = buscar_asignacion_por_worker(cliente_socket);
             if (asignacion != NULL) {
                 // Buscar el worker para obtener su ID
@@ -968,8 +1077,12 @@ void procesar_conexion(void *void_args)
                              asignacion->query_id, worker->worker_id);
                 }
 
-                // Buscar la query para cambiar su estado a EXIT
-                t_query_conectada* query = buscar_query_por_socket(asignacion->query_socket_fd);
+                // IMPORTANTE: Copiar valores necesarios ANTES de liberar la asignación
+                int query_socket_fd = asignacion->query_socket_fd;
+                int query_id = asignacion->query_id;
+
+                // Buscar la query para cambiar su estado a EXIT ANTES de reenviar
+                t_query_conectada* query = buscar_query_por_socket(query_socket_fd);
                 if (query != NULL) {
                     if (query->estado == QUERY_DESALOJANDO) {
                         log_info(logger, "Query %d completada mientras estaba siendo desalojada - cambiando a EXIT", query->query_id);
@@ -977,11 +1090,32 @@ void procesar_conexion(void *void_args)
                     cambiar_estado_query(query, QUERY_EXIT);
                 }
 
+                // Ahora reenviar el resultado (si falla por broken pipe, no habrá cancelación espuria)
+                t_packet* query_packet = malloc(sizeof(t_packet));
+                query_packet->op_code = QUERY_FINISHED;
+                query_packet->payload_size = packet->payload_size;
+                if (packet->payload_size > 0) {
+                    query_packet->payload = malloc(packet->payload_size);
+                    memcpy(query_packet->payload, packet->payload, packet->payload_size);
+                } else {
+                    query_packet->payload = NULL;
+                }
+
+                reenviar_mensaje_a_query(cliente_socket, query_packet);
+
+                // Liberar recursos
+                free(worker_result->file_name);
+                free(worker_result->tag);
+                free(worker_result->datos);
+                free(worker_result);
+                free(query_packet->payload);
+                free(query_packet);
+
                 // Marcar worker como disponible para nuevas asignaciones
                 marcar_worker_disponible(cliente_socket);
 
-                // Remover la asignación
-                remover_asignacion_por_query(asignacion->query_id);
+                // Remover la asignación (usa la copia del query_id)
+                remover_asignacion_por_query(query_id);
             }
             break;
         }
@@ -1108,7 +1242,83 @@ void procesar_conexion(void *void_args)
 }
 
 /**
- * @brief Escucha las conexiones entrantes de los clientes.
+ * @brief Acepta conexiones de forma no-bloqueante usando select()
+ * @param server_name El nombre del servidor
+ * @return 1 siempre (para mantener el servidor activo)
+ *
+ * MEJORA: Usa select() para aceptar múltiples conexiones concurrentes sin bloqueo.
+ * Esto resuelve el problema de handshakes que fallan bajo carga alta.
+ * CORRECCION: Siempre retorna 1 para mantener el bucle while activo.
+ */
+int server_escuchar_mejorado(char *server_name)
+{
+    fd_set read_fds;
+    struct timeval timeout;
+    int max_sd, activity, new_socket;
+    struct sockaddr_in address;
+    int addrlen = sizeof(address);
+
+    // Configurar timeout para select (100ms para ser responsive)
+    timeout.tv_sec = 0;
+    timeout.tv_usec = 100000; // 100ms
+
+    // Limpiar el set de file descriptors
+    FD_ZERO(&read_fds);
+
+    // Agregar el socket del servidor al set
+    FD_SET(masterSocket, &read_fds);
+    max_sd = masterSocket;
+
+    // Usar select para detectar conexiones entrantes sin bloquear indefinidamente
+    activity = select(max_sd + 1, &read_fds, NULL, NULL, &timeout);
+
+    if (activity < 0) {
+        log_error(logger, "Error en select(): %s", strerror(errno));
+        return 1; // Mantener servidor activo incluso con errores
+    }
+
+    if (activity == 0) {
+        // Timeout - no hay conexiones entrantes, pero mantener servidor activo
+        return 1;
+    }
+
+    // Verificar si hay una nueva conexión en el socket del servidor
+    if (FD_ISSET(masterSocket, &read_fds)) {
+        // Aceptar la conexión
+        new_socket = accept(masterSocket, (struct sockaddr *)&address, (socklen_t*)&addrlen);
+
+        if (new_socket < 0) {
+            log_warning(logger, "Error al aceptar conexión: %s", strerror(errno));
+            return 1; // Mantener servidor activo incluso con errores de accept
+        }
+
+        log_info(logger, "Nueva conexión aceptada en socket %d desde %s:%d",
+                 new_socket, inet_ntoa(address.sin_addr), ntohs(address.sin_port));
+
+        // Crear hilo para procesar la conexión inmediatamente
+        pthread_t hilo;
+        t_procesar_conexion_args *args = malloc(sizeof(t_procesar_conexion_args));
+        args->fd = new_socket;
+        args->server_name = server_name;
+
+        if (pthread_create(&hilo, NULL, (void *)procesar_conexion, (void *)args) != 0) {
+            log_error(logger, "Error al crear hilo para nueva conexión");
+            close(new_socket);
+            free(args);
+            return 1; // Mantener servidor activo incluso con errores de hilo
+        }
+
+        pthread_detach(hilo);
+        log_debug(logger, "Hilo creado para procesar conexión en socket %d", new_socket);
+
+        return 1;
+    }
+
+    return 1; // Siempre mantener el servidor activo
+}
+
+/**
+ * @brief Escucha las conexiones entrantes de los clientes (versión original).
  *
  * Esta función se encarga de escuchar las conexiones entrantes de los clientes.
  * Cuando se establece una nueva conexión, crea un nuevo hilo para procesarla.
@@ -1118,22 +1328,8 @@ void procesar_conexion(void *void_args)
  */
 int server_escuchar(char *server_name)
 {
-    // Esperamos una nueva conexión de un cliente
-    int cliente_socket = esperar_cliente(server_name, masterSocket);
-
-    // Si se estableció una nueva conexión, creamos un nuevo hilo para procesarla
-    if (cliente_socket != -1)
-    {
-
-        pthread_t hilo;
-        t_procesar_conexion_args *args = malloc(sizeof(t_procesar_conexion_args));
-        args->fd = cliente_socket;
-        args->server_name = server_name;
-        pthread_create(&hilo, NULL, (void *)procesar_conexion, (void *)args);
-        pthread_detach(hilo);
-        return 1;
-    }
-    return 0;
+    // Usar la versión mejorada que maneja múltiples conexiones concurrentes
+    return server_escuchar_mejorado(server_name);
 }
 
 /**
@@ -1150,5 +1346,4 @@ void fin_conexion()
     liberar_asignaciones();
     disconnectServer(masterSocket);
     log_debug(logger, "Terminado el Servidor Master");
-    return;
 }

@@ -3,17 +3,6 @@
 
 ---
 
-## TODOs y Pendientes
-
-### Críticos
-- [ ] **Pruebas Oficiales**: Validar las pruebas
-### Importantes
-- [ ] **Validación de Resultados**
-- [ ] **Warnings de Compilación**: Resolver warnings en storage_errors.c (typedef no utilizado) y worker_struct.c (función no utilizada).
-- [ ] **Error Handshake Worker**: Resolver error "Código de operación desconocido: 213" durante el handshake Worker-Storage.
-
----
-
 ## Arquitectura del Sistema
 
 El sistema implementa una plataforma distribuida para procesamiento de queries sobre archivos con las siguientes características:

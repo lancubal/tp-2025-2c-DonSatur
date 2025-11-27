@@ -446,21 +446,38 @@ bool ejecutar_tag(t_instruccion* instruccion) {
     if (resultado) {
         // Si el TAG fue exitoso en Storage, copiar el FileTag en memoria del worker
         filesTag_memoria_t* fileTag_origen = buscar_fileTag(instruccion->archivo, instruccion->tag);
-        if (fileTag_origen != NULL) {
-            // Crear una copia del FileTag origen con el nuevo archivo:tag de destino
-            if (inicializar_filetag(instruccion->archivo_destino, instruccion->tag_destino, fileTag_origen->tamanio)) {
-                log_debug(logger, "[EJECUTAR TAG] FileTag %s:%s copiado exitosamente a %s:%s en memoria del worker",
-                         instruccion->archivo, instruccion->tag,
-                         instruccion->archivo_destino, instruccion->tag_destino);
+        int tamanio_a_usar = 0;
+
+        if (fileTag_origen == NULL) {
+            // LAZY LOADING: El FileTag origen no está en memoria pero existe en Storage
+            // Esto ocurre después de reiniciar el Worker
+            log_info(logger, "[EJECUTAR TAG] FileTag origen %s:%s no está en memoria - creando ambos con tamaño 0 (se ajustará con TRUNCATE posterior)",
+                    instruccion->archivo, instruccion->tag);
+
+            // Intentar crear el FileTag origen con tamaño 0
+            if (inicializar_filetag(instruccion->archivo, instruccion->tag, 0)) {
+                log_debug(logger, "[EJECUTAR TAG] FileTag origen %s:%s creado en memoria con tamaño 0",
+                        instruccion->archivo, instruccion->tag);
+                fileTag_origen = buscar_fileTag(instruccion->archivo, instruccion->tag);
+                tamanio_a_usar = 0;
             } else {
-                log_error(logger, "[EJECUTAR TAG] Error al crear FileTag %s:%s en memoria del worker",
-                         instruccion->archivo_destino, instruccion->tag_destino);
-                // El TAG fue exitoso en Storage, pero falló crear la estructura en memoria
-                // No retornamos false porque la operación fue exitosa en Storage
+                log_warning(logger, "[EJECUTAR TAG] No se pudo crear FileTag origen %s:%s en memoria - continuando con tamaño 0",
+                         instruccion->archivo, instruccion->tag);
+                tamanio_a_usar = 0; // Usar tamaño 0 de todas formas
             }
         } else {
-            log_warning(logger, "[EJECUTAR TAG] FileTag origen %s:%s no encontrado en memoria del worker",
-                       instruccion->archivo, instruccion->tag);
+            // El origen existe en memoria, usar su tamaño
+            tamanio_a_usar = fileTag_origen->tamanio;
+        }
+
+        // SIEMPRE crear el FileTag destino si el TAG en Storage fue exitoso
+        // Esto es crítico para que las instrucciones posteriores (TRUNCATE, WRITE, etc.) funcionen
+        if (inicializar_filetag(instruccion->archivo_destino, instruccion->tag_destino, tamanio_a_usar)) {
+            log_debug(logger, "[EJECUTAR TAG] FileTag destino %s:%s creado en memoria (tamaño: %d bytes)",
+                     instruccion->archivo_destino, instruccion->tag_destino, tamanio_a_usar);
+        } else {
+            log_error(logger, "[EJECUTAR TAG] Error CRÍTICO al crear FileTag destino %s:%s en memoria - operaciones posteriores fallarán",
+                     instruccion->archivo_destino, instruccion->tag_destino);
         }
     }
 
@@ -606,7 +623,25 @@ t_instruccion* leer_siguiente_instruccion(t_worker_query_execution* query) {
  * @param query Contexto de ejecución con query_id, program_counter y path del archivo
  */
 void ciclo_de_instruccion(t_worker_query_execution* query){
+    extern bool cancelacion_pendiente;
+    extern bool desalojo_pendiente;
+    extern pthread_mutex_t mutex_ejecucion;
+
     while(1){
+        // Verificar cancelación ANTES de leer la siguiente instrucción
+        pthread_mutex_lock(&mutex_ejecucion);
+        bool debe_cancelar = cancelacion_pendiente;
+        pthread_mutex_unlock(&mutex_ejecucion);
+
+        if(debe_cancelar) {
+            log_info(logger, "Cancelación detectada ANTES de leer instrucción - terminando query ID %d", query->query_id);
+            pthread_mutex_lock(&mutex_ejecucion);
+            sincronizar_todas_las_paginas_modificadas();
+            cancelacion_pendiente = false;
+            pthread_mutex_unlock(&mutex_ejecucion);
+            break;
+        }
+
         // Obtener instruccion
         t_instruccion* instruccion = leer_siguiente_instruccion(query);
         if(instruccion == NULL){
@@ -637,14 +672,15 @@ void ciclo_de_instruccion(t_worker_query_execution* query){
         log_debug(logger, "[CICLO] Instrucción liberada, continuando ciclo");
 
         // Check cancelación pendiente
+        pthread_mutex_lock(&mutex_ejecucion);
         if(cancelacion_pendiente){
             log_info(logger, "Cancelación pendiente - terminando ejecución de la query ID %d", query->query_id);
 
             // Sincronizar páginas modificadas antes de cancelar
             sincronizar_todas_las_paginas_modificadas();
 
-            notificar_query_cancelada(query->query_id);
             cancelacion_pendiente = false;
+            pthread_mutex_unlock(&mutex_ejecucion);
             break;
         }
 
@@ -657,8 +693,10 @@ void ciclo_de_instruccion(t_worker_query_execution* query){
                 log_error(logger, "Error al notificar desalojo de la query ID %d", query->query_id);
             }
             desalojo_pendiente = false;
+            pthread_mutex_unlock(&mutex_ejecucion);
             break;
         }
+        pthread_mutex_unlock(&mutex_ejecucion);
 
     }
 
@@ -1389,7 +1427,7 @@ bool notificar_error_query(const char* error_message) {
     t_query_result resultado;
     resultado.file_name = string_duplicate("QUERY_ERROR");
     resultado.tag = string_duplicate("ERROR");
-    resultado.datos = string_duplicate(error_message);
+    resultado.datos = string_duplicate((char*)error_message);
 
     // Serializar el resultado
     char* payload;
