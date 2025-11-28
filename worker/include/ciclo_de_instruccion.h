@@ -106,6 +106,13 @@ void liberar_instruccion(t_instruccion* instruccion);
  */
 char* obtener_nombre_instruccion(t_tipo_instruccion tipo);
 
+/**
+ * @brief Convierte una instrucción a string para logging
+ * @param instruccion Instrucción a convertir
+ * @return String con la representación de la instrucción (debe liberarse)
+ */
+char* instruccion_to_string(t_instruccion* instruccion);
+
 // ==================== COMUNICACIÓN CON STORAGE ====================
 
 /**

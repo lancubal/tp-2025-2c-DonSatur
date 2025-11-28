@@ -95,7 +95,7 @@ void esperar_mensajes_master()
 
                 case QUERY_RESULT:
                 {
-                    log_info(logger, "Resultado de query recibido del MASTER");
+                    log_debug(logger, "Resultado de query recibido del MASTER");
 
                     // Procesar la información leída por la Query
                     if (packet->payload != NULL && packet->payload_size > 0) {
@@ -104,7 +104,7 @@ void esperar_mensajes_master()
                         deserialize_query_result((char*)packet->payload, packet->payload_size, resultado);
 
                         // Log obligatorio: Lectura de archivo con formato específico
-                        log_info(logger, "## Lectura realizada: Archivo %s:%s, contenido: %s",
+                        log_info(logger, "## Lectura realizada: File %s:%s, contenido: %s",
                                 resultado->file_name, resultado->tag, resultado->datos);
 
                         // Mostrar los resultados
@@ -122,7 +122,7 @@ void esperar_mensajes_master()
                     break;
                 }                case QUERY_FINISHED:
                 {
-                    log_info(logger, "Query finalizada - Aviso recibido del MASTER");
+                    log_debug(logger, "Query finalizada - Aviso recibido del MASTER");
 
                     // Procesar el aviso de finalización
                     if (packet->payload != NULL && packet->payload_size > 0) {

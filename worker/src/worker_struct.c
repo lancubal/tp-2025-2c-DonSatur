@@ -1,13 +1,33 @@
 #include "worker_struct.h"
 
+// Helper para obtener query_id de forma segura (protección contra race conditions)
+// Usa volatile para evitar optimizaciones del compilador
+// ???
+int get_current_query_id() {
+    volatile t_worker_query_execution* snapshot = query_actual;
+    if (snapshot == NULL) {
+        return -1;
+    }
+    // Doble validación: verificar que el puntero sigue siendo válido
+    if (snapshot != query_actual) {
+        return -1;
+    }
+    return snapshot->query_id;
+}
+
+// Variables globales del módulo
 char* espacio_usuario = NULL;
 t_list* filesTags_memoria = NULL;
 t_list* lista_marcos_fisicos_control = NULL;
 t_bitarray* bitmap_frames;
 size_t cantidad_frames = 0;
 int puntero_clock = 0; // Puntero para algoritmo CLOCK-M
-pthread_mutex_t mutex_fileTags_memoria = PTHREAD_MUTEX_INITIALIZER;
 
+// Mutex para proteger estructuras compartidas
+pthread_mutex_t mutex_fileTags_memoria = PTHREAD_MUTEX_INITIALIZER;      // Protege filesTags_memoria
+pthread_mutex_t mutex_bitmap_frames = PTHREAD_MUTEX_INITIALIZER;         // Protege bitmap_frames
+pthread_mutex_t mutex_marcos_control = PTHREAD_MUTEX_INITIALIZER;        // Protege lista_marcos_fisicos_control
+pthread_mutex_t mutex_espacio_usuario = PTHREAD_MUTEX_INITIALIZER;       // Protege espacio_usuario
 
 void inicializar_memoria(){
     filesTags_memoria = list_create();
@@ -26,7 +46,7 @@ void inicializar_memoria(){
 
 void finalizar_memoria(){
     // Sincronizar todas las páginas modificadas antes de finalizar
-    log_info(logger, "Sincronizando páginas modificadas antes de finalizar Worker");
+    log_debug(logger, "Sincronizando páginas modificadas antes de finalizar Worker");
     sincronizar_todas_las_paginas_modificadas();
 
     list_destroy_and_destroy_elements(filesTags_memoria, free);
@@ -58,13 +78,17 @@ void inicializar_bitmap_frames() {
 }
 
 int contar_frames_libres() {
+    pthread_mutex_lock(&mutex_bitmap_frames);
     int libres = 0;
     for(int i = 0; i < cantidad_frames; i++)
         if(!bitarray_test_bit(bitmap_frames, i)) libres++;
+    pthread_mutex_unlock(&mutex_bitmap_frames);
     return libres;
 }
 
 int* reservar_frames_libres(int cantidad) {
+    pthread_mutex_lock(&mutex_bitmap_frames);
+
     int* frames = malloc(sizeof(int) * cantidad);
     int encontrados = 0;
     for(int i = 0; i < cantidad_frames && encontrados < cantidad; i++) {
@@ -79,8 +103,11 @@ int* reservar_frames_libres(int cantidad) {
             bitarray_clean_bit(bitmap_frames, frames[j]);
         }
         free (frames);
+        pthread_mutex_unlock(&mutex_bitmap_frames);
         return NULL;
     }
+
+    pthread_mutex_unlock(&mutex_bitmap_frames);
     return frames;
 }
 
@@ -89,11 +116,13 @@ void liberar_frames_reservados(int* frames_a_liberar, size_t cantidad) {
     if (frames_a_liberar == NULL || cantidad == 0)
         return;
 
+    pthread_mutex_lock(&mutex_bitmap_frames);
     for (size_t i = 0; i < cantidad; i++) {
         int indice_frame = frames_a_liberar[i];
 
         bitarray_clean_bit(bitmap_frames, indice_frame);
     }
+    pthread_mutex_unlock(&mutex_bitmap_frames);
 
 }
 
@@ -141,7 +170,11 @@ filesTag_memoria_t* inicializar_filetag(char* file, char* tag, size_t tamanio_fi
         free(fileTag);
         return NULL;
     }
+
+    pthread_mutex_lock(&mutex_fileTags_memoria);
     list_add(filesTags_memoria, fileTag);
+    pthread_mutex_unlock(&mutex_fileTags_memoria);
+
     return fileTag;
 }
 
@@ -163,7 +196,7 @@ bool redimensionar_filetag(filesTag_memoria_t* fileTag, size_t nuevo_tamanio) {
     size_t cant_pag_anterior = ceil((double)fileTag->tamanio / storage_block_size);
     size_t cant_pag_nueva = ceil((double)nuevo_tamanio / storage_block_size);
 
-    // Redimensionar tabla de páginas
+    // Redimensionar tabla de páginas (no necesita mutex porque es local al fileTag)
     fileTag->tabla_de_paginas = realloc(fileTag->tabla_de_paginas, cant_pag_nueva * sizeof(tabla_pagina_t));
     if (fileTag->tabla_de_paginas == NULL && cant_pag_nueva > 0) {
         log_error(logger, "[REDIMENSIONAR FILETAG] Error al redimensionar tabla de páginas para %s:%s",
@@ -185,6 +218,10 @@ bool redimensionar_filetag(filesTag_memoria_t* fileTag, size_t nuevo_tamanio) {
     }
     // Si se redujo el tamaño, liberar frames de páginas que ya no se usan
     else if (cant_pag_nueva < cant_pag_anterior) {
+        // CRÍTICO: Proteger acceso a bitmap_frames y lista_marcos_fisicos_control
+        pthread_mutex_lock(&mutex_bitmap_frames);
+        pthread_mutex_lock(&mutex_marcos_control);
+
         for (size_t i = cant_pag_nueva; i < cant_pag_anterior; i++) {
             tabla_pagina_t* entrada = &fileTag->tabla_de_paginas[i];
             if (entrada->bit_de_Presencia && entrada->frame >= 0) {
@@ -202,9 +239,13 @@ bool redimensionar_filetag(filesTag_memoria_t* fileTag, size_t nuevo_tamanio) {
                 log_debug(logger, "[REDIMENSIONAR FILETAG] Frame %d liberado para página %zu", entrada->frame, i);
             }
         }
+
+        pthread_mutex_unlock(&mutex_marcos_control);
+        pthread_mutex_unlock(&mutex_bitmap_frames);
     }
 
     fileTag->tamanio = nuevo_tamanio;
+
     log_debug(logger, "[REDIMENSIONAR FILETAG] %s:%s redimensionado a %zu páginas",
               fileTag->file, fileTag->tag, cant_pag_nueva);
 
@@ -236,6 +277,13 @@ direccion_fisica_t* traducir_direccion(filesTag_memoria_t* fileTag, int direccio
 
     // 4. Verificar Presencia
     if (!entrada->bit_de_Presencia) {
+        // LOG OBLIGATORIO: Bloque faltante en Memoria (Memoria Miss)
+        int query_id = get_current_query_id();
+        if (query_id >= 0) {
+            log_info(logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d",
+                    query_id, fileTag->file, fileTag->tag, nro_pagina_virtual);
+        }
+
         log_debug(logger, "[TRADUCIR DIRECCION] Page Fault detectado para %s:%s, Página %d",
                     fileTag->file, fileTag->tag, nro_pagina_virtual);
 
@@ -260,6 +308,8 @@ direccion_fisica_t* traducir_direccion(filesTag_memoria_t* fileTag, int direccio
 }
 
 marco_fisico_control_t* elegir_victima_lru() {
+    pthread_mutex_lock(&mutex_marcos_control);
+
     marco_fisico_control_t* victima_candidata = NULL;
     time_t tiempo_mas_antiguo = LONG_MAX; // Inicializamos en el valor mas grande
 
@@ -280,13 +330,18 @@ marco_fisico_control_t* elegir_victima_lru() {
         }
     }
 
+    pthread_mutex_unlock(&mutex_marcos_control);
+
     // Si la memoria está llena, siempre debe retornar una víctima válida.
     return victima_candidata;
 }
 
 marco_fisico_control_t* elegir_victima_clock_m() {
+    pthread_mutex_lock(&mutex_marcos_control);
+
     // TODO: REVISAR
     if (cantidad_frames == 0) {
+        pthread_mutex_unlock(&mutex_marcos_control);
         return NULL;
     }
 
@@ -303,6 +358,7 @@ marco_fisico_control_t* elegir_victima_clock_m() {
             if (!entrada->bit_de_Uso && !entrada->bit_de_Modificacion) {
                 log_debug(logger, "[CLOCK-M] Víctima elegida: marco %d (R=0, M=0)", puntero_clock);
                 puntero_clock = (puntero_clock + 1) % cantidad_frames;
+                pthread_mutex_unlock(&mutex_marcos_control);
                 return marco_control;
             }
 
@@ -310,6 +366,7 @@ marco_fisico_control_t* elegir_victima_clock_m() {
             if (!entrada->bit_de_Uso && entrada->bit_de_Modificacion && vueltas_completas > 0) {
                 log_debug(logger, "[CLOCK-M] Víctima elegida: marco %d (R=0, M=1)", puntero_clock);
                 puntero_clock = (puntero_clock + 1) % cantidad_frames;
+                pthread_mutex_unlock(&mutex_marcos_control);
                 return marco_control;
             }
 
@@ -336,12 +393,12 @@ marco_fisico_control_t* elegir_victima_clock_m() {
     log_debug(logger, "[CLOCK-M] Usando marco %d como último recurso", puntero_clock);
     marco_fisico_control_t* marco_control = list_get(lista_marcos_fisicos_control, puntero_clock);
     puntero_clock = (puntero_clock + 1) % cantidad_frames;
+    pthread_mutex_unlock(&mutex_marcos_control);
     return marco_control;
 }
 
 bool escribir_pagina_modificada_storage(marco_fisico_control_t* marco_victima) {
     extern int socketStorage;
-    extern t_worker_query_execution* query_actual;
 
     if (!marco_victima || !marco_victima->entrada_asociada) {
         log_error(logger, "[ESCRIBIR PAGINA] Marco víctima inválido");
@@ -366,9 +423,13 @@ bool escribir_pagina_modificada_storage(marco_fisico_control_t* marco_victima) {
     write_request.numero_bloque = entrada->numero_de_pagina_virtual;
 
     // Copiar los datos del frame al payload
-    void* direccion_frame = espacio_usuario + entrada->frame * storage_block_size;
     char* datos_pagina = malloc(storage_block_size);
+
+    pthread_mutex_lock(&mutex_espacio_usuario);
+    void* direccion_frame = espacio_usuario + entrada->frame * storage_block_size;
     memcpy(datos_pagina, direccion_frame, storage_block_size);
+    pthread_mutex_unlock(&mutex_espacio_usuario);
+
     write_request.datos = datos_pagina;
 
     // Serializar la solicitud
@@ -411,6 +472,9 @@ bool escribir_pagina_modificada_storage(marco_fisico_control_t* marco_victima) {
 
 // Resuelve el Page Fault. Retorna el índice del marco asignado (>= 0).
 int manejar_page_fault(filesTag_memoria_t* fileTag, tabla_pagina_t* entrada_fallida) {
+    // Obtener query_id de forma segura al inicio
+    int query_id = get_current_query_id();
+
     log_debug(logger, "[PAGE FAULT] Manejo de Page Fault para %s:%s, Página %d",
               fileTag->file, fileTag->tag, entrada_fallida->numero_de_pagina_virtual);
 
@@ -423,6 +487,13 @@ int manejar_page_fault(filesTag_memoria_t* fileTag, tabla_pagina_t* entrada_fall
         int* frame_libre_ptr = reservar_frames_libres(1);
         frame_asignado = frame_libre_ptr[0];
         free(frame_libre_ptr);
+
+        // LOG OBLIGATORIO: Asignar Marco (cuando hay libre)
+        if (query_id >= 0) {
+            log_info(logger, "Query %d: Se asigna el Marco: %d a la Página: %d perteneciente al - File: %s - Tag: %s",
+                    query_id, frame_asignado, entrada_fallida->numero_de_pagina_virtual,
+                    fileTag->file, fileTag->tag);
+        }
 
     } else {
         // Elegir algoritmo de reemplazo según configuración
@@ -445,6 +516,14 @@ int manejar_page_fault(filesTag_memoria_t* fileTag, tabla_pagina_t* entrada_fall
         }
         frame_asignado = marco_victima->entrada_asociada->frame; // El frame físico a reutilizar
 
+        // LOG OBLIGATORIO: Reemplazo de Página (antes de desalojar)
+        if (query_id >= 0) {
+            log_info(logger, "## Query %d: Se reemplaza la página %s:%s/%d por la %s:%s/%d",
+                    query_id,
+                    marco_victima->file, marco_victima->tag, marco_victima->entrada_asociada->numero_de_pagina_virtual,
+                    fileTag->file, fileTag->tag, entrada_fallida->numero_de_pagina_virtual);
+        }
+
         // 1.1. IMPACTAR A STORAGE si la víctima estaba MODIFICADA (Dirty Bit = 1)
         tabla_pagina_t* entrada_victima = marco_victima->entrada_asociada;
         if (entrada_victima->bit_de_Modificacion) {
@@ -455,6 +534,12 @@ int manejar_page_fault(filesTag_memoria_t* fileTag, tabla_pagina_t* entrada_fall
                 log_error(logger, "[PAGE FAULT] Error al escribir página modificada al Storage");
                 return -1; // Error crítico
             }
+        }
+
+        // LOG OBLIGATORIO: Liberación de Marco (después de escribir a storage si era necesario)
+        if (query_id >= 0) {
+            log_info(logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s",
+                    query_id, frame_asignado, marco_victima->file, marco_victima->tag);
         }
 
         // 1.2. LIBERAR el marco en la tabla de la víctima (actualizar su tabla)
@@ -485,12 +570,31 @@ int manejar_page_fault(filesTag_memoria_t* fileTag, tabla_pagina_t* entrada_fall
     entrada_fallida->bit_de_Uso = true;                   // Se acaba de usar
     entrada_fallida->bit_de_Modificacion = false;         // Se carga limpia
     entrada_fallida->ultima_referencia = time(NULL);    // Actualizar timestamp LRU
+
+    // LOG OBLIGATORIO: Asignar Marco (cuando fue por reemplazo, se logea después de cargar)
+    if (query_id >= 0 && contar_frames_libres() == 0) {
+        // Este log solo se ejecuta si fue por reemplazo (no hay frames libres)
+        log_info(logger, "Query %d: Se asigna el Marco: %d a la Página: %d perteneciente al - File: %s - Tag: %s",
+                query_id, frame_asignado, entrada_fallida->numero_de_pagina_virtual,
+                fileTag->file, fileTag->tag);
+    }
+
     // 3.2. Actualizar el control del MARCO FÍSICO
+    pthread_mutex_lock(&mutex_marcos_control);
     marco_fisico_control_t* marco_control = list_get(lista_marcos_fisicos_control, frame_asignado);
     marco_control->file = fileTag->file;
     marco_control->tag = fileTag->tag;
     marco_control->entrada_asociada = entrada_fallida;
     marco_control->entrada_asociada->numero_de_pagina_virtual = entrada_fallida->numero_de_pagina_virtual;
+    pthread_mutex_unlock(&mutex_marcos_control);
+
+    // LOG OBLIGATORIO: Bloque cargado en Memoria (Memoria Add)
+    if (query_id >= 0) {
+        log_info(logger, "Query %d: - Memoria Add - File: %s - Tag: %s - Pagina: %d - Marco: %d",
+                query_id, fileTag->file, fileTag->tag,
+                entrada_fallida->numero_de_pagina_virtual, frame_asignado);
+    }
+
     log_debug(logger, "[PAGE FAULT] Página %d de %s:%s cargada en marco %d",
           entrada_fallida->numero_de_pagina_virtual, fileTag->file, fileTag->tag, frame_asignado);
 
@@ -503,7 +607,6 @@ bool cargar_pagina_desde_storage(filesTag_memoria_t* fileTag, tabla_pagina_t* en
 
     // Solicitar datos de la página al Storage
     extern int socketStorage;
-    extern t_worker_query_execution* query_actual;
 
     if (!query_actual) {
         log_error(logger, "[CARGAR PAGINA] No hay query actual en ejecución");
@@ -532,9 +635,11 @@ bool cargar_pagina_desde_storage(filesTag_memoria_t* fileTag, tabla_pagina_t* en
         if (recv_packet(socketStorage, respuesta)) {
             if (respuesta->op_code == OK && respuesta->payload_size > 0) {
                 // Copiar los datos recibidos al frame asignado en el espacio de usuario
+                pthread_mutex_lock(&mutex_espacio_usuario);
                 void* direccion_frame = espacio_usuario + frame_asignado * storage_block_size;
                 memcpy(direccion_frame, respuesta->payload,
                        (respuesta->payload_size > storage_block_size) ? storage_block_size : respuesta->payload_size);
+                pthread_mutex_unlock(&mutex_espacio_usuario);
 
                 log_debug(logger, "[CARGAR PAGINA] Página %d de %s:%s cargada exitosamente en marco %d (%zu bytes)",
                          entrada->numero_de_pagina_virtual, fileTag->file, fileTag->tag, frame_asignado, respuesta->payload_size);
@@ -579,6 +684,15 @@ bool leer(filesTag_memoria_t* fileTag, int direccion_base, char* buffer, int byt
             if (dir_fisica != NULL) free(dir_fisica);
             return false;
         }
+
+        // LOG OBLIGATORIO: Lectura de Memoria
+        int direccion_fisica = dir_fisica->nro_frame * storage_block_size + dir_fisica->desplazamiento;
+        int query_id = get_current_query_id();
+        if (query_id >= 0) {
+            log_info(logger, "Query %d: Acción: LEER - Dirección Física: %d - Valor: (Marco: %d, Offset: %d)",
+                    query_id, direccion_fisica, dir_fisica->nro_frame, dir_fisica->desplazamiento);
+        }
+
         int offset = (i == 0) ? desplazamiento_inicial : 0;
         int bytes_a_leer;
         if (i == 0) {
@@ -590,9 +704,13 @@ bool leer(filesTag_memoria_t* fileTag, int direccion_base, char* buffer, int byt
             bytes_a_leer = storage_block_size;
             if (bytes_restantes < bytes_a_leer) bytes_a_leer = bytes_restantes;
         }
+
+        pthread_mutex_lock(&mutex_espacio_usuario);
         memcpy(buffer + (bytes - bytes_restantes),
                espacio_usuario + dir_fisica->nro_frame * storage_block_size + offset,
                bytes_a_leer);
+        pthread_mutex_unlock(&mutex_espacio_usuario);
+
         bytes_restantes -= bytes_a_leer;
 
         log_debug(logger, "[LEER] Leído %d bytes del marco %d con offset %d", bytes_a_leer, dir_fisica->nro_frame, offset);
@@ -621,6 +739,15 @@ bool escribir(filesTag_memoria_t* fileTag, int direccion_base, char* datos, int 
             if (dir_fisica != NULL) free(dir_fisica);
             return false;
         }
+
+        // LOG OBLIGATORIO: Escritura de Memoria
+        int direccion_fisica = dir_fisica->nro_frame * storage_block_size + dir_fisica->desplazamiento;
+        int query_id = get_current_query_id();
+        if (query_id >= 0) {
+            log_info(logger, "Query %d: Acción: ESCRIBIR - Dirección Física: %d - Valor: %.20s",
+                    query_id, direccion_fisica, datos);
+        }
+
         int offset = (i == 0) ? desplazamiento_inicial : 0;
         int bytes_a_escribir;
         if (i == 0) {
@@ -632,8 +759,12 @@ bool escribir(filesTag_memoria_t* fileTag, int direccion_base, char* datos, int 
             bytes_a_escribir = storage_block_size;
             if (bytes_restantes < bytes_a_escribir) bytes_a_escribir = bytes_restantes;
         }
+
+        pthread_mutex_lock(&mutex_espacio_usuario);
         memcpy(espacio_usuario + dir_fisica->nro_frame * storage_block_size + offset,
                datos + (bytes - bytes_restantes), bytes_a_escribir);
+        pthread_mutex_unlock(&mutex_espacio_usuario);
+
         bytes_restantes -= bytes_a_escribir;
 
         tabla_pagina_t* entrada = &fileTag->tabla_de_paginas[(direccion_base + i * storage_block_size) / storage_block_size];
@@ -651,12 +782,14 @@ bool escribir(filesTag_memoria_t* fileTag, int direccion_base, char* datos, int 
 // ==================== FUNCIONES DE DIAGNÓSTICO ====================
 
 void mostrar_filetags_en_memoria() {
+    pthread_mutex_lock(&mutex_fileTags_memoria);
     log_debug(logger, "--- FileTags cargados en memoria ---");
     for (int i = 0; i < list_size(filesTags_memoria); i++) {
         filesTag_memoria_t* ft = list_get(filesTags_memoria, i);
     log_debug(logger, "File: %s | Tag: %s | Tamaño: %zu bytes | Páginas: %zu", ft->file, ft->tag, ft->tamanio, (size_t)ceil((double)ft->tamanio / storage_block_size));
     }
     log_debug(logger, "-----------------------------------");
+    pthread_mutex_unlock(&mutex_fileTags_memoria);
 }
 
 void mostrar_tabla_paginas_filetag(filesTag_memoria_t* ft) {
@@ -691,7 +824,6 @@ void mostrar_estado_bitmap() {
 
 bool escribir_pagina_individual_storage(char* file, char* tag, int numero_pagina, int frame) {
     extern int socketStorage;
-    extern t_worker_query_execution* query_actual;
 
     if (!file || !tag) {
         log_error(logger, "[ESCRIBIR PAGINA INDIVIDUAL] Parámetros inválidos");
@@ -797,7 +929,7 @@ void sincronizar_paginas_modificadas(char* file, char* tag) {
 }
 
 void sincronizar_todas_las_paginas_modificadas() {
-    log_info(logger, "Sincronizando todas las páginas modificadas en memoria");
+    log_debug(logger, "Sincronizando todas las páginas modificadas en memoria");
 
     if (!filesTags_memoria || list_is_empty(filesTags_memoria)) {
         log_debug(logger, "No hay FileTags en memoria para sincronizar");
@@ -805,6 +937,8 @@ void sincronizar_todas_las_paginas_modificadas() {
     }
 
     int filetags_sincronizados = 0;
+
+    pthread_mutex_lock(&mutex_fileTags_memoria);
 
     // Recorrer todos los FileTags en memoria
     for (int i = 0; i < list_size(filesTags_memoria); i++) {
@@ -828,6 +962,8 @@ void sincronizar_todas_las_paginas_modificadas() {
             }
         }
     }
+
+    pthread_mutex_unlock(&mutex_fileTags_memoria);
 
     log_info(logger, "Sincronización global completada - %d FileTags sincronizados", filetags_sincronizados);
 }

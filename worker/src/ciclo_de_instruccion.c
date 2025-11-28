@@ -388,12 +388,12 @@ bool ejecutar_create(t_instruccion* instruccion) {
  * @return true si el truncate fue exitoso, false en caso contrario
  */
 bool ejecutar_truncate(t_instruccion* instruccion) {
-    extern t_worker_query_execution* query_actual; // Query actual en ejecución
+    log_info(logger, "EJECUTAR TRUNCATE"); // SIN ESTE LOG NO ANDA NI IDEA
 
     log_debug(logger, "Ejecutando TRUNCATE %s:%s %d",
              instruccion->archivo, instruccion->tag, instruccion->tamaño);
 
-    if (!query_actual) {
+    if (get_current_query_id() < 0) {
         log_error(logger, "[EJECUTAR TRUNCATE] No hay query actual en ejecución");
         return false;
     }
@@ -451,7 +451,7 @@ bool ejecutar_tag(t_instruccion* instruccion) {
         if (fileTag_origen == NULL) {
             // LAZY LOADING: El FileTag origen no está en memoria pero existe en Storage
             // Esto ocurre después de reiniciar el Worker
-            log_info(logger, "[EJECUTAR TAG] FileTag origen %s:%s no está en memoria - creando ambos con tamaño 0 (se ajustará con TRUNCATE posterior)",
+            log_debug(logger, "[EJECUTAR TAG] FileTag origen %s:%s no está en memoria - creando ambos con tamaño 0 (se ajustará con TRUNCATE posterior)",
                     instruccion->archivo, instruccion->tag);
 
             // Intentar crear el FileTag origen con tamaño 0
@@ -543,7 +543,7 @@ bool ejecutar_delete(t_instruccion* instruccion) {
  * @return true si la notificación de finalización fue exitosa, false en caso contrario
  */
 bool ejecutar_end(t_instruccion* instruccion) {
-    log_info(logger, "Ejecutando END - Finalizando query");
+    log_debug(logger, "Ejecutando END - Finalizando query");
 
     // Sincronizar todas las páginas modificadas antes de terminar
     sincronizar_todas_las_paginas_modificadas();
@@ -634,7 +634,7 @@ void ciclo_de_instruccion(t_worker_query_execution* query){
         pthread_mutex_unlock(&mutex_ejecucion);
 
         if(debe_cancelar) {
-            log_info(logger, "Cancelación detectada ANTES de leer instrucción - terminando query ID %d", query->query_id);
+            log_debug(logger, "Cancelación detectada ANTES de leer instrucción - terminando query ID %d", query->query_id);
             pthread_mutex_lock(&mutex_ejecucion);
             sincronizar_todas_las_paginas_modificadas();
             cancelacion_pendiente = false;
@@ -645,9 +645,15 @@ void ciclo_de_instruccion(t_worker_query_execution* query){
         // Obtener instruccion
         t_instruccion* instruccion = leer_siguiente_instruccion(query);
         if(instruccion == NULL){
-            log_info(logger, "Fin de la ejecución de la query ID %d", query->query_id);
+            log_debug(logger, "Fin de la ejecución de la query ID %d", query->query_id);
             break;
         }
+
+        // LOG OBLIGATORIO: FETCH - Program Counter e Instrucción
+        char* instr_str = instruccion_to_string(instruccion);
+        log_info(logger, "## Query %d: FETCH - Program Counter: %d - %s",
+                query->query_id, query->program_counter, instr_str);
+        free(instr_str);
 
         // Ejecutar instrucción
         log_debug(logger, "[CICLO] Ejecutando instrucción en PC %d", query->program_counter);
@@ -664,6 +670,11 @@ void ciclo_de_instruccion(t_worker_query_execution* query){
             break;
         }
 
+        // LOG OBLIGATORIO: Instrucción realizada
+        char* instr_realizada = instruccion_to_string(instruccion);
+        log_info(logger, "## Query %d: - Instrucción realizada: %s", query->query_id, instr_realizada);
+        free(instr_realizada);
+
         log_debug(logger, "[CICLO] Instrucción ejecutada exitosamente, incrementando PC de %d a %d",
                   query->program_counter, query->program_counter + 1);
         query->program_counter++;
@@ -674,7 +685,7 @@ void ciclo_de_instruccion(t_worker_query_execution* query){
         // Check cancelación pendiente
         pthread_mutex_lock(&mutex_ejecucion);
         if(cancelacion_pendiente){
-            log_info(logger, "Cancelación pendiente - terminando ejecución de la query ID %d", query->query_id);
+            log_debug(logger, "Cancelación pendiente - terminando ejecución de la query ID %d", query->query_id);
 
             // Sincronizar páginas modificadas antes de cancelar
             sincronizar_todas_las_paginas_modificadas();
@@ -686,7 +697,7 @@ void ciclo_de_instruccion(t_worker_query_execution* query){
 
         //Check desalojo pendiente
         if(desalojo_pendiente){
-            log_info(logger, "Desalojo pendiente - pausando ejecución de la query ID %d en PC %d",
+            log_debug(logger, "Desalojo pendiente - pausando ejecución de la query ID %d en PC %d",
                      query->query_id, query->program_counter);
             // Notificar al Master del desalojo con el PC actual
             if(!notificar_desalojo_query(query)){
@@ -703,6 +714,53 @@ void ciclo_de_instruccion(t_worker_query_execution* query){
 }
 
 // ==================== FUNCIONES AUXILIARES ====================
+
+/**
+ * @brief Convierte una instrucción a string para logging
+ * @param instruccion Instrucción a convertir
+ * @return String con la representación de la instrucción (debe liberarse)
+ */
+char* instruccion_to_string(t_instruccion* instruccion) {
+    char* buffer = malloc(256);
+    switch(instruccion->tipo) {
+        case WAIT:
+            snprintf(buffer, 256, "WAIT %d", instruccion->retardo);
+            break;
+        case READ_OP:
+            snprintf(buffer, 256, "READ %s:%s %d %d",
+                    instruccion->archivo, instruccion->tag,
+                    instruccion->direccion_base, instruccion->tamaño);
+            break;
+        case WRITE:
+            snprintf(buffer, 256, "WRITE %s:%s %d %s",
+                    instruccion->archivo, instruccion->tag,
+                    instruccion->direccion_base, instruccion->datos);
+            break;
+        case TRUNCATE:
+            snprintf(buffer, 256, "TRUNCATE %s:%s %d",
+                    instruccion->archivo, instruccion->tag, instruccion->tamaño);
+            break;
+        case TAG:
+            snprintf(buffer, 256, "TAG %s:%s %s:%s",
+                    instruccion->archivo, instruccion->tag,
+                    instruccion->archivo_destino, instruccion->tag_destino);
+            break;
+        case COMMIT:
+            snprintf(buffer, 256, "COMMIT %s:%s",
+                    instruccion->archivo, instruccion->tag);
+            break;
+        case DELETE:
+            snprintf(buffer, 256, "DELETE %s:%s",
+                    instruccion->archivo, instruccion->tag);
+            break;
+        case END:
+            snprintf(buffer, 256, "END");
+            break;
+        default:
+            snprintf(buffer, 256, "UNKNOWN");
+    }
+    return buffer;
+}
 
 /**
  * @brief Crea e inicializa una nueva estructura de instrucción
@@ -1068,9 +1126,14 @@ bool notificar_escritura_storage(char* archivo, char* tag, int numero_bloque, in
 
     // Leer la página completa desde la memoria del Worker
     extern void* espacio_usuario;
-    void* direccion_frame = espacio_usuario + dir_fisica->nro_frame * storage_block_size;
+    extern pthread_mutex_t mutex_espacio_usuario;
+
     char* datos_pagina = malloc(storage_block_size);
+
+    pthread_mutex_lock(&mutex_espacio_usuario);
+    void* direccion_frame = espacio_usuario + dir_fisica->nro_frame * storage_block_size;
     memcpy(datos_pagina, direccion_frame, storage_block_size);
+    pthread_mutex_unlock(&mutex_espacio_usuario);
 
     // Liberar dirección física
     free(dir_fisica);
@@ -1362,7 +1425,7 @@ bool solicitar_delete_archivo(char* archivo, char* tag) {
  * @return true si la notificación fue exitosa, false en caso contrario
  */
 bool notificar_end_query() {
-    log_info(logger, "Instrucción END ejecutada - Notificando al Master que la query terminó");
+    log_debug(logger, "Instrucción END ejecutada - Notificando al Master que la query terminó");
 
     // Obtener el query_id actual desde la query en ejecución
     extern t_worker_query_execution* query_actual; // Definido en worker_conexion.c
@@ -1390,10 +1453,12 @@ bool notificar_end_query() {
     extern int socketMaster; // Socket definido en worker_conexion.c
 
     if (send_packet(socketMaster, packet)) {
-        log_info(logger, "## Worker notificó finalización de Query %d al Master", query_actual->query_id);
+        int query_id = get_current_query_id();
+        log_debug(logger, "Worker notificó finalización de Query %d al Master", query_id >= 0 ? query_id : -1);
         exito = true;
     } else {
-        log_error(logger, "Error al notificar finalización de Query %d al Master", query_actual->query_id);
+        int query_id = get_current_query_id();
+        log_error(logger, "Error al notificar finalización de Query %d al Master", query_id >= 0 ? query_id : -1);
         exito = false;
     }
 
@@ -1413,7 +1478,7 @@ bool notificar_end_query() {
  * @return true si la notificación fue exitosa, false en caso contrario
  */
 bool notificar_error_query(const char* error_message) {
-    log_info(logger, "Notificando al Master que la query terminó con error: %s", error_message);
+    log_debug(logger, "Notificando al Master que la query terminó con error: %s", error_message);
 
     // Obtener el query_id actual desde la query en ejecución
     extern t_worker_query_execution* query_actual; // Definido en worker_conexion.c
@@ -1440,10 +1505,12 @@ bool notificar_error_query(const char* error_message) {
     bool exito = false;
     extern int socketMaster;
     if (send_packet(socketMaster, packet)) {
-        log_info(logger, "Notificación de error de Query %d enviada al Master exitosamente", query_actual->query_id);
+        int query_id = get_current_query_id();
+        log_debug(logger, "Notificación de error de Query %d enviada al Master exitosamente", query_id >= 0 ? query_id : -1);
         exito = true;
     } else {
-        log_error(logger, "Error al notificar error de Query %d al Master", query_actual->query_id);
+        int query_id = get_current_query_id();
+        log_error(logger, "Error al notificar error de Query %d al Master", query_id >= 0 ? query_id : -1);
     }
 
     // Liberar memoria
@@ -1483,7 +1550,7 @@ bool enviar_datos_read_master(char* archivo, char* tag, char* datos, int tamaño
     extern int socketMaster; // Socket definido en worker_conexion.c
 
     if (send_packet(socketMaster, packet)) {
-        log_info(logger, "## Datos enviados al MASTER: %s:%s (tamaño: %d)", archivo, tag, tamaño);
+        log_debug(logger, "Datos enviados al MASTER: %s:%s (tamaño: %d)", archivo, tag, tamaño);
         exito = true;
     } else {
         log_error(logger, "Error al enviar datos al MASTER");

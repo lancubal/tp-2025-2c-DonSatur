@@ -166,11 +166,11 @@ void inicializar_planificador() {
     // Establecer el algoritmo de planificación según configuración
     if (string_equals_ignore_case(master_config->algoritmo_planificacion, "FIFO")) {
         algoritmo_planificacion_func = obtener_query_fifo;
-        log_info(logger, "Algoritmo de planificación configurado: FIFO");
+        log_debug(logger, "Algoritmo de planificación configurado: FIFO");
     }
     else if (string_equals_ignore_case(master_config->algoritmo_planificacion, "PRIORIDADES")) {
         algoritmo_planificacion_func = obtener_query_prioridades;
-        log_info(logger, "Algoritmo de planificación configurado: PRIORIDADES");
+        log_debug(logger, "Algoritmo de planificación configurado: PRIORIDADES");
     }
     else {
         log_warning(logger, "Algoritmo de planificación '%s' no reconocido, usando FIFO por defecto",
@@ -184,10 +184,10 @@ void inicializar_planificador() {
     // Crear hilo de aging si usamos algoritmo de prioridades
     if (string_equals_ignore_case(master_config->algoritmo_planificacion, "PRIORIDADES")) {
         pthread_create(&hilo_aging_thread, NULL, hilo_aging, NULL);
-        log_info(logger, "Hilo de aging inicializado para algoritmo de prioridades");
+        log_debug(logger, "Hilo de aging inicializado para algoritmo de prioridades");
     }
 
-    log_info(logger, "Planificador inicializado y hilo de planificación creado");
+    log_debug(logger, "Planificador inicializado y hilo de planificación creado");
 }
 
 /**
@@ -217,7 +217,7 @@ void finalizar_planificador() {
     pthread_mutex_destroy(&estado_planificador.mutex_estado);
     pthread_cond_destroy(&estado_planificador.cond_trabajo_disponible);
 
-    log_info(logger, "Planificador finalizado");
+    log_debug(logger, "Planificador finalizado");
 }
 
 /**
@@ -227,7 +227,7 @@ void finalizar_planificador() {
  *
  */
 void* hilo_planificacion(void* arg) {
-    log_info(logger, "Hilo de planificación iniciado (versión refactorizada)");
+    log_debug(logger, "Hilo de planificación iniciado (versión refactorizada)");
 
     while (true) {
         pthread_mutex_lock(&estado_planificador.mutex_estado);
@@ -274,7 +274,7 @@ void* hilo_planificacion(void* arg) {
     procesar_asignacion_query_worker();
     }
 
-    log_info(logger, "Hilo de planificación terminado");
+    log_debug(logger, "Hilo de planificación terminado");
     return NULL;
 }
 
@@ -311,7 +311,7 @@ static void procesar_asignacion_query_worker() {
     asignar_query_a_worker(query, worker);
     enviar_query_a_worker(worker, query);
 
-    log_info(logger, "Query %d asignada y enviada a Worker %d por planificador",
+    log_debug(logger, "Query %d asignada y enviada a Worker %d por planificador",
              query->query_id, worker->worker_numero);
 
     // Actualizar estado después de la asignación
@@ -644,7 +644,7 @@ void desalojar_query(t_query_conectada* query_a_desalojar) {
     // Cambiar estado a DESALOJANDO (esperaremos respuesta asíncronamente)
     cambiar_estado_query(query_a_desalojar, QUERY_DESALOJANDO);
 
-    log_info(logger, "Query %d marcada para desalojo - esperando PC del Worker %d",
+    log_debug(logger, "Query %d marcada para desalojo - esperando PC del Worker %d",
              query_a_desalojar->query_id, asignacion_activa->worker_numero);
 
     pthread_mutex_unlock(&mutex_asignaciones);
@@ -671,7 +671,7 @@ void completar_desalojo_query(int query_id, int program_counter, int worker_sock
         // Verificar si la query existe pero en otro estado
         t_query_conectada* query_cualquier_estado = buscar_query_por_id_y_estado(query_id, -1);
         if (query_cualquier_estado != NULL) {
-            log_info(logger, "Query %d ya no está en estado DESALOJANDO (estado actual: %s) - probablemente terminó antes del desalojo",
+            log_debug(logger, "Query %d ya no está en estado DESALOJANDO (estado actual: %s) - probablemente terminó antes del desalojo",
                      query_id, estados_query_to_string(query_cualquier_estado->estado));
         } else {
             log_error(logger, "No se encontró Query %d en estado DESALOJANDO", query_id);
@@ -709,7 +709,7 @@ void completar_desalojo_query(int query_id, int program_counter, int worker_sock
 
     pthread_mutex_unlock(&mutex_asignaciones);
 
-    log_info(logger, "Query %d desalojada exitosamente. PC guardado: %d", query_id, program_counter);
+    log_debug(logger, "Query %d desalojada exitosamente. PC guardado: %d", query_id, program_counter);
 
     // NOTA: cambiar_estado_query() ya notificó al planificador,
     // esta llamada es redundante pero asegura que el planificador sea despertado
@@ -728,7 +728,7 @@ void completar_desalojo_query(int query_id, int program_counter, int worker_sock
  * hasta que aging_activo sea false.
  */
 void* hilo_aging(void* arg) {
-    log_info(logger, "Hilo de aging iniciado");
+    log_debug(logger, "Hilo de aging iniciado");
 
     while (aging_activo) {
         // Dormir por el intervalo configurado
@@ -739,7 +739,7 @@ void* hilo_aging(void* arg) {
         aplicar_aging();
     }
 
-    log_info(logger, "Hilo de aging terminado");
+    log_debug(logger, "Hilo de aging terminado");
     return NULL;
 }
 
@@ -780,7 +780,7 @@ void aplicar_aging() {
     }
 
     if (queries_envejecidas > 0) {
-        log_info(logger, "Aging aplicado a %d queries", queries_envejecidas);
+        log_debug(logger, "Aging aplicado a %d queries", queries_envejecidas);
     }
 
     pthread_mutex_unlock(&mutex_lista_querys);

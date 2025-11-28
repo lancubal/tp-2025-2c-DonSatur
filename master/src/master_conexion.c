@@ -128,9 +128,8 @@ t_query_conectada* agregar_query_conectada(int socket_fd, char* archivo_query, i
 
                 // LOG OBLIGATORIO: Desalojo de Query en Worker por Prioridad
                 if (worker_id != NULL) {
-                    log_info(logger, "## Se desaloja la Query %d (%d) y comienza a ejecutar la Query %d (%d) en el Worker %s",
-                             query_a_desalojar->query_id, query_a_desalojar->prioridad,
-                             nueva_query->query_id, nueva_query->prioridad, worker_id);
+                    log_info(logger, "## Se desaloja la Query %d (%d) del Worker %s - Motivo: PRIORIDAD",
+                             query_a_desalojar->query_id, query_a_desalojar->prioridad, worker_id);
                     free(worker_id);
                 }
 
@@ -357,7 +356,7 @@ void remover_asignacion_por_query(int query_id) {
 
     void _liberar_asignacion(void* elemento) {
         t_query_worker_asignacion* asignacion = (t_query_worker_asignacion*)elemento;
-        log_info(logger, "Removiendo asignación: Query %d - Worker %d",
+        log_debug(logger, "Removiendo asignación: Query %d - Worker %d",
                  asignacion->query_id, asignacion->worker_numero);
         free(asignacion->archivo_query);
         free(asignacion);
@@ -378,7 +377,7 @@ void remover_asignacion_por_worker(int worker_numero) {
 
     void _liberar_asignacion(void* elemento) {
         t_query_worker_asignacion* asignacion = (t_query_worker_asignacion*)elemento;
-        log_info(logger, "Removiendo asignación por worker: Query %d - Worker %d",
+        log_debug(logger, "Removiendo asignación por worker: Query %d - Worker %d",
                  asignacion->query_id, asignacion->worker_numero);
         free(asignacion->archivo_query);
         free(asignacion);
@@ -443,7 +442,7 @@ void liberar_asignaciones() {
  * típicamente usado cuando un Worker se desconecta inesperadamente.
  */
 void notificar_error_query(int query_socket_fd, char* mensaje_error) {
-    log_info(logger, "Notificando error a Query (socket %d): %s", query_socket_fd, mensaje_error);
+    log_debug(logger, "Notificando error a Query (socket %d): %s", query_socket_fd, mensaje_error);
 
     // Crear estructura de error para enviar a la query
     t_query_result* error_result = malloc(sizeof(t_query_result));
@@ -509,7 +508,7 @@ void limpiar_queries_huerfanas_por_worker(int worker_socket_fd) {
 
             // SOLO si estaba asignada a este worker, marcarla como READY para replanificar
             if (asignada_a_este_worker) {
-                log_info(logger, "## [LIMPIEZA] Query %d estaba asignada al worker desconectado - regresando a READY", query->query_id);
+                log_debug(logger, "[LIMPIEZA] Query %d estaba asignada al worker desconectado - regresando a READY", query->query_id);
                 query->estado = QUERY_READY;
                 queries_limpiadas++;
             }
@@ -519,7 +518,7 @@ void limpiar_queries_huerfanas_por_worker(int worker_socket_fd) {
     pthread_mutex_unlock(&mutex_lista_querys);
 
     if (queries_limpiadas > 0) {
-        log_info(logger, "## [LIMPIEZA] %d queries huérfanas regresadas a READY para replanificación", queries_limpiadas);
+        log_debug(logger, "[LIMPIEZA] %d queries huérfanas regresadas a READY para replanificación", queries_limpiadas);
         // Notificar al planificador para procesar queries READY
         notificar_worker_disponible();
     }
@@ -667,7 +666,7 @@ void manejar_cancelacion_query(t_query_conectada* query) {
 
     switch (query->estado) {
         case QUERY_READY:
-            log_info(logger, "Cancelando Query %d en estado READY - cambio directo a EXIT", query->query_id);
+            log_debug(logger, "Cancelando Query %d en estado READY - cambio directo a EXIT", query->query_id);
             cambiar_estado_query(query, QUERY_EXIT);
             break;
 
@@ -701,7 +700,7 @@ void manejar_cancelacion_query(t_query_conectada* query) {
                     break;
                 }
 
-                log_info(logger, "Cancelando Query %d en estado EXEC - notificando desalojo al Worker (socket %d)",
+                log_debug(logger, "Cancelando Query %d en estado EXEC - notificando desalojo al Worker (socket %d)",
                          query_id, worker_socket_fd);
 
                 // Notificar al worker que debe desalojar la query
@@ -724,7 +723,7 @@ void manejar_cancelacion_query(t_query_conectada* query) {
         }
 
         case QUERY_DESALOJANDO: {
-            log_info(logger, "Cancelando Query %d en estado DESALOJANDO - cambio directo a EXIT", query->query_id);
+            log_debug(logger, "Cancelando Query %d en estado DESALOJANDO - cambio directo a EXIT", query->query_id);
             cambiar_estado_query(query, QUERY_EXIT);
 
             // CRÍTICO: Proteger búsqueda y lectura de asignación con mutex
@@ -776,7 +775,7 @@ void manejar_cancelacion_query(t_query_conectada* query) {
  * de la query actual y libere el worker para nuevas asignaciones.
  */
 void notificar_desalojo_worker(int worker_socket_fd, t_query_conectada* query) {
-    log_info(logger, "Notificando desalojo de Query %d al Worker (socket %d)",
+    log_debug(logger, "Notificando desalojo de Query %d al Worker (socket %d)",
              query->query_id, worker_socket_fd);
 
     t_packet* desalojo_packet = malloc(sizeof(t_packet));
@@ -804,7 +803,7 @@ void notificar_desalojo_worker(int worker_socket_fd, t_query_conectada* query) {
  * Maneja tanto queries nuevas (PC=0) como reanudación tras desalojo (PC>0).
  */
 void enviar_query_a_worker(t_worker_conectado* worker, t_query_conectada* query) {
-    log_info(logger, "Enviando Query %d al Worker %s (socket %d) - Archivo: %s, PC: %d",
+    log_debug(logger, "Enviando Query %d al Worker %s (socket %d) - Archivo: %s, PC: %d",
              query->query_id, worker->worker_id, worker->socket_fd, query->archivo_query, query->program_counter);
 
     t_worker_query_execution query_exec;
@@ -813,9 +812,9 @@ void enviar_query_a_worker(t_worker_conectado* worker, t_query_conectada* query)
     query_exec.program_counter = query->program_counter;  // 0 si es nueva, >0 si fue desalojada
 
     if (query->program_counter > 0) {
-        log_info(logger, "Reanudando Query %d desde PC %d", query->query_id, query->program_counter);
+        log_debug(logger, "Reanudando Query %d desde PC %d", query->query_id, query->program_counter);
     } else {
-        log_info(logger, "Iniciando Query %d desde PC %d", query->query_id, query->program_counter);
+        log_debug(logger, "Iniciando Query %d desde PC %d", query->query_id, query->program_counter);
     }
 
     // Serializar la estructura
@@ -827,7 +826,7 @@ void enviar_query_a_worker(t_worker_conectado* worker, t_query_conectada* query)
 
     // Enviar al worker
     if (send_packet(worker->socket_fd, query_packet)) {
-        log_info(logger, "Query %d enviada exitosamente al Worker %s",
+        log_debug(logger, "Query %d enviada exitosamente al Worker %s",
                  query->query_id, worker->worker_id);
 
         // Cambiar estado de la query a EXEC
@@ -945,7 +944,7 @@ void procesar_conexion(void *void_args)
         case WORKER_HANDSHAKE:
         {
             char* id = strdup((char*)packet->payload);
-            log_info(logger, "WORKER HANDSHAKE '%s' conectando en socket: %d", id, cliente_socket);
+            log_debug(logger, "WORKER HANDSHAKE '%s' conectando en socket: %d", id, cliente_socket);
 
             // Agregar el worker a la lista SIN notificar aún al planificador
             agregar_worker_conectado_sin_notificar(cliente_socket, id);

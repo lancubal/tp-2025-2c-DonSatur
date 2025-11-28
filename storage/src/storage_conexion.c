@@ -28,7 +28,7 @@ pthread_mutex_t worker_connections_mutex = PTHREAD_MUTEX_INITIALIZER;
 void inicializar_sistema_workers() {
     if (worker_connections == NULL) {
         worker_connections = list_create();
-        log_info(logger, "Sistema de conexiones de Workers inicializado");
+        log_debug(logger, "Sistema de conexiones de Workers inicializado");
     }
 }
 
@@ -46,7 +46,7 @@ void registrar_worker_connection(int worker_id, int socket_storage) {
 
     list_add(worker_connections, new_connection);
 
-    log_info(logger, "[WORKER CONNECTION] Worker %d registrado con socket %d", worker_id, socket_storage);
+    log_debug(logger, "[WORKER CONNECTION] Worker %d registrado con socket %d", worker_id, socket_storage);
 
     pthread_mutex_unlock(&worker_connections_mutex);
 }
@@ -113,7 +113,7 @@ void desregistrar_worker_connection(int socket_storage) {
     for (int i = list_size(worker_connections) - 1; i >= 0; i--) {
         t_worker_connection* connection = (t_worker_connection*)list_get(worker_connections, i);
         if (connection && connection->socket_storage == socket_storage) {
-            log_info(logger, "[WORKER CONNECTION] Worker %d desregistrado (socket %d)", connection->worker_id, socket_storage);
+            log_debug(logger, "[WORKER CONNECTION] Worker %d desregistrado (socket %d)", connection->worker_id, socket_storage);
             list_remove(worker_connections, i);
             free(connection);
             break;
@@ -220,7 +220,7 @@ storage_error_t manejar_storage_truncate(int query_id, const char* archivo, cons
     }
 
     // Log obligatorio de File Truncado
-    log_info(logger, "##%d - File truncado %s:%s - Tamaño: %d", query_id, archivo, tag, tamaño);
+    log_info(logger, "##%d - File Truncado %s:%s - Tamaño: %d", query_id, archivo, tag, tamaño);
 
     log_debug(logger, "[MANEJAR STORAGE TRUNCATE] %s:%s truncado exitosamente a %d bytes", archivo, tag, tamaño);
     return STORAGE_SUCCESS;
@@ -263,7 +263,7 @@ storage_error_t manejar_storage_tag(int query_id, const char* archivo_origen, co
 
     if (success) {
         // Log obligatorio de Tag creado
-        log_info(logger, "##%d - Tag Creado %s:%s", query_id, archivo_destino, tag_destino);
+        log_info(logger, "##%d - Tag creado %s:%s", query_id, archivo_destino, tag_destino);
 
         log_debug(logger, "[MANEJAR STORAGE TAG] Copiado exitosamente %s:%s -> %s:%s", archivo_origen, tag_origen, archivo_destino, tag_destino);
         return STORAGE_SUCCESS;
@@ -451,11 +451,11 @@ storage_error_t manejar_storage_commit(int query_id, const char* archivo, const 
         return STORAGE_ERROR_FILE_TAG_INEXISTENTE;
     }
 
-    bool success = commit_tag(archivo, tag);
+    bool success = commit_tag(query_id, archivo, tag);
 
     if (success) {
         // Log obligatorio de Commit de Tag
-        log_info(logger, "##%d - Tag Commiteado %s:%s", query_id, archivo, tag);
+        log_info(logger, "##%d - Commit de File:Tag %s:%s", query_id, archivo, tag);
 
         log_debug(logger, "[MANEJAR STORAGE COMMIT] %s:%s confirmado exitosamente", archivo, tag);
         return STORAGE_SUCCESS;
@@ -553,7 +553,7 @@ void procesar_conexion(void *void_args)
             int worker_id;
             memcpy(&worker_id, packet->payload, sizeof(int));
 
-            log_info(logger, "[WORKER HANDSHAKE] Worker %d conectando en socket %d", worker_id, cliente_socket);
+            log_debug(logger, "[WORKER HANDSHAKE] Worker %d conectando en socket %d", worker_id, cliente_socket);
 
             // Registrar la conexión del Worker
             registrar_worker_connection(worker_id, cliente_socket);

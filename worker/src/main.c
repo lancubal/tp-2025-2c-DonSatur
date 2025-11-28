@@ -13,6 +13,7 @@
 t_log *logger = NULL;
 worker_config_t *worker_config = NULL;
 char *worker_id = NULL;
+t_worker_query_execution* query_actual = NULL;
 
 int main(int argc, char *argv[])
 {

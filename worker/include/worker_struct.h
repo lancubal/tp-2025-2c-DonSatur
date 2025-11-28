@@ -48,6 +48,15 @@ typedef struct {
     tabla_pagina_t* entrada_asociada; // Puntero a la entrada de tabla de página del FileTag.
 } marco_fisico_control_t;
 
+// Helper para obtener query_id de forma segura (protección contra race conditions)
+int get_current_query_id();
+
+// Mutex para proteger estructuras de memoria compartidas
+extern pthread_mutex_t mutex_fileTags_memoria;      // Protege filesTags_memoria
+extern pthread_mutex_t mutex_bitmap_frames;         // Protege bitmap_frames
+extern pthread_mutex_t mutex_marcos_control;        // Protege lista_marcos_fisicos_control
+extern pthread_mutex_t mutex_espacio_usuario;       // Protege espacio_usuario
+
 /**
  * @brief Inicializa el subsistema de memoria interna
  */

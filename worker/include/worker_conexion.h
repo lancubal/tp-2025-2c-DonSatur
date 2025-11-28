@@ -16,9 +16,11 @@
 #include <semaphore.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <utils/module_tads.h>
 
 extern char *worker_id;
 extern int storage_block_size;
+extern t_worker_query_execution* query_actual;
 
 bool realizar_handshake_storage();
 void iniciarConexiones();

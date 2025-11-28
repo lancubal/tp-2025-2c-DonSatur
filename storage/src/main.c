@@ -20,7 +20,7 @@ void imprimir_resultado_prueba(const char* operacion, storage_error_t resultado,
     const char* esperado_str = storage_get_error_message(esperado);
 
     if (resultado == esperado) {
-        log_info(logger, "PRUEBA %s: %s (ESPERADO)", operacion, resultado_str);
+        log_debug(logger, "PRUEBA %s: %s (ESPERADO)", operacion, resultado_str);
     } else {
         log_error(logger, "PRUEBA %s: %s (ESPERADO: %s)", operacion, resultado_str, esperado_str);
     }
@@ -28,9 +28,9 @@ void imprimir_resultado_prueba(const char* operacion, storage_error_t resultado,
 
 // Función para ejecutar todas las pruebas del módulo storage
 void ejecutar_pruebas_storage() {
-    log_info(logger, "========================================");
-    log_info(logger, "INICIANDO PRUEBAS DEL MÓDULO STORAGE");
-    log_info(logger, "========================================");
+    log_debug(logger, "========================================");
+    log_debug(logger, "INICIANDO PRUEBAS DEL MÓDULO STORAGE");
+    log_debug(logger, "========================================");
 
     storage_error_t resultado;
     char* datos_output = NULL;
@@ -69,7 +69,7 @@ void ejecutar_pruebas_storage() {
     resultado = manejar_storage_read(9, "archivo1", "tag1", 0, &datos_output);
     imprimir_resultado_prueba("READ archivo1:tag1 bloque=0", resultado, STORAGE_SUCCESS);
     if (datos_output) {
-        log_info(logger, "Datos leídos del bloque 0: %.32s...", datos_output);
+        log_debug(logger, "Datos leídos del bloque 0: %.32s...", datos_output);
         free(datos_output);
         datos_output = NULL;
     }
@@ -77,7 +77,7 @@ void ejecutar_pruebas_storage() {
     resultado = manejar_storage_read(10, "archivo2", "tag1", 0, &datos_output);
     imprimir_resultado_prueba("READ archivo2:tag1 bloque=0", resultado, STORAGE_SUCCESS);
     if (datos_output) {
-        log_info(logger, "Datos leídos del bloque 0: %.32s...", datos_output);
+        log_debug(logger, "Datos leídos del bloque 0: %.32s...", datos_output);
         free(datos_output);
         datos_output = NULL;
     }    // 5. Truncar archivo (reducir tamaño)
@@ -156,7 +156,7 @@ void ejecutar_pruebas_storage() {
     resultado = manejar_storage_read(31, "archivo1", "tag2", 0, &datos_output);
     imprimir_resultado_prueba("READ archivo1:tag2 bloque=0 (WIP)", resultado, STORAGE_SUCCESS);
     if (datos_output) {
-        log_info(logger, "Datos leídos del bloque 0: %.32s...", datos_output);
+        log_debug(logger, "Datos leídos del bloque 0: %.32s...", datos_output);
         free(datos_output);
         datos_output = NULL;
     }
@@ -222,7 +222,7 @@ void ejecutar_pruebas_storage() {
     resultado = manejar_storage_read(47, "archivo_bloques", "tag1", 0, &datos_output);
     imprimir_resultado_prueba("READ archivo_bloques:tag1 bloque=0", resultado, STORAGE_SUCCESS);
     if (resultado == STORAGE_SUCCESS && datos_output) {
-        log_info(logger, "Contenido bloque 0: '%.20s...'", datos_output);
+        log_debug(logger, "Contenido bloque 0: '%.20s...'", datos_output);
         free(datos_output);
         datos_output = NULL;
     }
@@ -230,7 +230,7 @@ void ejecutar_pruebas_storage() {
     resultado = manejar_storage_read(48, "archivo_bloques", "tag1", 1, &datos_output);
     imprimir_resultado_prueba("READ archivo_bloques:tag1 bloque=1", resultado, STORAGE_SUCCESS);
     if (resultado == STORAGE_SUCCESS && datos_output) {
-        log_info(logger, "Contenido bloque 1: '%.20s...'", datos_output);
+        log_debug(logger, "Contenido bloque 1: '%.20s...'", datos_output);
         free(datos_output);
         datos_output = NULL;
     }
@@ -238,7 +238,7 @@ void ejecutar_pruebas_storage() {
     resultado = manejar_storage_read(49, "archivo_bloques", "tag1", 2, &datos_output);
     imprimir_resultado_prueba("READ archivo_bloques:tag1 bloque=2", resultado, STORAGE_SUCCESS);
     if (resultado == STORAGE_SUCCESS && datos_output) {
-        log_info(logger, "Contenido bloque 2: '%.20s...'", datos_output);
+        log_debug(logger, "Contenido bloque 2: '%.20s...'", datos_output);
         free(datos_output);
         datos_output = NULL;
     }
@@ -250,9 +250,9 @@ void ejecutar_pruebas_storage() {
     resultado = manejar_storage_write(51, "archivo_bloques", "tag1", 10, "dato inválido");
     imprimir_resultado_prueba("WRITE bloque fuera de límite", resultado, STORAGE_ERROR_ESCRITURA_FUERA_LIMITE);
 
-    log_info(logger, "========================================");
-    log_info(logger, "PRUEBAS COMPLETADAS");
-    log_info(logger, "========================================");
+    log_debug(logger, "========================================");
+    log_debug(logger, "PRUEBAS COMPLETADAS");
+    log_debug(logger, "========================================");
 }
 
 // PARA QUE FUNCIONE EL MODULO STORAGE TIENE QUE EXISTIR EL DIRECTORIO DE MONTAJE Y EL ARCHIVO superblock.config
@@ -271,15 +271,15 @@ int main(int argc, char* argv[])
     // Iniciar el logger
     t_log_level log_level = log_level_from_string(storage_config->log_level);
     logger = crear_logger_con_nombre_y_nivel("storage.log", log_level);
-    log_info(logger, "Iniciando módulo storage");
-    log_info(logger, "Configuración storage cargada correctamente");
+    log_debug(logger, "Iniciando módulo storage");
+    log_debug(logger, "Configuración storage cargada correctamente");
 
     // Inicializar o cargar estructuras del FS según fresh_start
     if (storage_config->fresh_start) {
-        log_info(logger, "Inicializando File System (FRESH_START)");
+        log_debug(logger, "Inicializando File System (FRESH_START)");
         inicializar_estructuras_fs();
     } else {
-        log_info(logger, "Cargando estructuras existentes del File System");
+        log_debug(logger, "Cargando estructuras existentes del File System");
         cargar_estructuras_fs();
     }
 

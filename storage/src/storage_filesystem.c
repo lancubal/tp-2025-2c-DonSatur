@@ -183,7 +183,7 @@ bool marcar_bloque_ocupado(int query_id, int block_number) {
     }
 
     // Log obligatorio
-    log_info(logger, "##%d - Bloque físico reservado: %d", query_id, block_number);
+    log_info(logger, "##%d - Bloque Físico Reservado - Número de Bloque: %d", query_id, block_number);
 
     return true;
 }
@@ -201,7 +201,7 @@ bool marcar_bloque_libre(int query_id, int block_number) {
     }
 
     // Log obligatorio
-    log_info(logger, "##%d - Bloque físico liberado: %d", query_id, block_number);
+    log_info(logger, "##%d - Bloque Físico Liberado - Número de Bloque: %d", query_id, block_number);
 
     return true;
 }
@@ -1241,7 +1241,7 @@ bool truncar_archivo(const char* filename, const char* tagname, int nuevo_tamañ
     return success;
 }
 
-bool commit_tag(const char* filename, const char* tagname) {
+bool commit_tag(int query_id, const char* filename, const char* tagname) {
     if (!filename || !tagname) {
         log_error(logger, "[COMMIT TAG] Parámetros inválidos");
         return false;
@@ -1302,6 +1302,10 @@ bool commit_tag(const char* filename, const char* tagname) {
             if (eliminar_hard_link_bloque(-1, filename, tagname, i)) {
                 // Crear nuevo hard link al bloque existente
                 if (crear_hard_link_bloque(-1, filename, tagname, i, bloque_existente)) {
+                    // LOG OBLIGATORIO: Deduplicación de Bloque
+                    log_info(logger, "##%d - %s:%s Bloque Lógico %d se reasigna de %d a %d",
+                            query_id, filename, tagname, i, physical_block_actual, bloque_existente);
+
                     // Actualizar la metadata
                     *physical_block_ptr = bloque_existente;
 
@@ -1499,7 +1503,7 @@ bool escribir_bloque_logico(int query_id, const char* filename, const char* tagn
              filename, tagname, block_index, bloque_a_escribir);
 
     // Log obligatorio
-    log_info(logger, "##%d - %s:%s Bloque lógico escrito: %d", query_id, filename, tagname, block_index);
+    log_info(logger, "##%d - Bloque Lógico Escrito %s:%s - Número de Bloque: %d", query_id, filename, tagname, block_index);
 
     liberar_tag_metadata(metadata);
     return true;
@@ -1589,7 +1593,7 @@ bool leer_bloque_logico(int query_id, const char* filename, const char* tagname,
              filename, tagname, block_index, physical_block, block_size);
 
     // Log obligatorio
-    log_info(logger, "##%d - %s:%s Bloque lógico leído: %d", query_id, filename, tagname, block_index);
+    log_info(logger, "##%d - Bloque Lógico Leído %s:%s - Número de Bloque: %d", query_id, filename, tagname, block_index);
 
     liberar_tag_metadata(metadata);
     return true;

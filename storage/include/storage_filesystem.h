@@ -496,7 +496,7 @@ bool copiar_tag(const char* archivo_origen, const char* tag_origen, const char* 
  * hashes de los bloques al índice para permitir deduplicación futura.
  * Un tag commiteado se vuelve de solo lectura.
  */
-bool commit_tag(const char* filename, const char* tagname);
+bool commit_tag(int query_id, const char* filename, const char* tagname);
 
 /**
  * @brief Crea una nueva estructura de metadata para un tag

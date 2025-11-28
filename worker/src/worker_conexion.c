@@ -43,9 +43,6 @@ pthread_cond_t cond_nueva_query = PTHREAD_COND_INITIALIZER;
 /** @brief Query pendiente de ejecución */
 t_worker_query_execution* query_pendiente = NULL;
 
-/** @brief Query actualmente en ejecución */
-t_worker_query_execution* query_actual = NULL;
-
 /** @brief Flag para controlar el ciclo de vida del thread de ejecución */
 bool thread_ejecucion_activo = true;
 
@@ -93,7 +90,7 @@ bool realizar_handshake_storage() {
             destroy_packet(packet);
 
             if (intento < MAX_REINTENTOS) {
-                log_info(logger, "Reintentando handshake con STORAGE en 2 segundos...");
+                log_debug(logger, "Reintentando handshake con STORAGE en 2 segundos...");
                 sleep(2);
                 continue;
             }
@@ -111,7 +108,7 @@ bool realizar_handshake_storage() {
 
                 storage_block_size = response.block_size;
 
-                log_info(logger, "Handshake con STORAGE completado exitosamente. Block size: %d bytes (intento %d/%d)",
+                log_debug(logger, "Handshake con STORAGE completado exitosamente. Block size: %d bytes (intento %d/%d)",
                         storage_block_size, intento, MAX_REINTENTOS);
                 free(respuesta->payload);
                 free(respuesta);
@@ -129,7 +126,7 @@ bool realizar_handshake_storage() {
                 free(respuesta);
 
                 if (intento < MAX_REINTENTOS) {
-                    log_info(logger, "Reintentando handshake con STORAGE en 2 segundos...");
+                    log_debug(logger, "Reintentando handshake con STORAGE en 2 segundos...");
                     sleep(2);
                     continue;
                 }
@@ -141,7 +138,7 @@ bool realizar_handshake_storage() {
             free(respuesta);
 
             if (intento < MAX_REINTENTOS) {
-                log_info(logger, "Reintentando handshake con STORAGE en 2 segundos...");
+                log_debug(logger, "Reintentando handshake con STORAGE en 2 segundos...");
                 sleep(2);
                 continue;
             }
@@ -177,7 +174,7 @@ bool realizar_handshake(int socket, OP_CODES op_code, const char* module_name) {
             destroy_packet(packet);
 
             if (intento < MAX_REINTENTOS) {
-                log_info(logger, "Reintentando handshake con %s en 2 segundos...", module_name);
+                log_debug(logger, "Reintentando handshake con %s en 2 segundos...", module_name);
                 sleep(2);
                 continue;
             }
@@ -189,7 +186,7 @@ bool realizar_handshake(int socket, OP_CODES op_code, const char* module_name) {
         t_packet* respuesta = malloc(sizeof(t_packet));
         if (recv_packet(socket, respuesta)) {
             if (respuesta->op_code == OK) {
-                log_info(logger, "Handshake con %s completado exitosamente (intento %d/%d)", module_name, intento, MAX_REINTENTOS);
+                log_debug(logger, "Handshake con %s completado exitosamente (intento %d/%d)", module_name, intento, MAX_REINTENTOS);
                 free(respuesta->payload);
                 free(respuesta);
 
@@ -206,7 +203,7 @@ bool realizar_handshake(int socket, OP_CODES op_code, const char* module_name) {
                 free(respuesta);
 
                 if (intento < MAX_REINTENTOS) {
-                    log_info(logger, "Reintentando handshake con %s en 2 segundos...", module_name);
+                    log_debug(logger, "Reintentando handshake con %s en 2 segundos...", module_name);
                     sleep(2);
                     continue;
                 }
@@ -218,7 +215,7 @@ bool realizar_handshake(int socket, OP_CODES op_code, const char* module_name) {
             free(respuesta);
 
             if (intento < MAX_REINTENTOS) {
-                log_info(logger, "Reintentando handshake con %s en 2 segundos...", module_name);
+                log_debug(logger, "Reintentando handshake con %s en 2 segundos...", module_name);
                 sleep(2);
                 continue;
             }
@@ -390,7 +387,7 @@ void* thread_ejecucion_queries(void* arg) {
         pthread_mutex_unlock(&mutex_ejecucion);
 
         // Log obligatorio: Inicio de ejecución
-        log_info(logger, "## Iniciando ejecución de Query - ID: %d, Archivo: %s, PC: %d",
+        log_debug(logger, "Iniciando ejecución de Query - ID: %d, Archivo: %s, PC: %d",
                 query_actual->query_id, query_actual->path_archivo, query_actual->program_counter);
 
         ciclo_de_instruccion(query_actual);
@@ -435,19 +432,16 @@ void esperar_mensajes_master()
 
                 case WORKER_EXECUTE_QUERY:
                 {
-                    log_info(logger, "## Solicitud de ejecución de Query recibida del MASTER");
+                    log_debug(logger, "Solicitud de ejecución de Query recibida del MASTER");
 
                     // Deserializar la información de la query
                     if (packet->payload != NULL && packet->payload_size > 0) {
                         t_worker_query_execution* query_exec = malloc(sizeof(t_worker_query_execution));
                         deserialize_worker_query_execution((char*)packet->payload, packet->payload_size, query_exec);
 
-                        // Log obligatorio: Query asignada con información de PC
-                        const char* query_type = (query_exec->program_counter > 0) ? "reanudada" : "asignada";
-                        const char* query_status = (query_exec->program_counter > 0) ? "" : " (nueva)";
-                        log_info(logger, "## Query %s - ID: %d, Archivo: %s, PC: %d%s",
-                                query_type, query_exec->query_id, query_exec->path_archivo,
-                                query_exec->program_counter, query_status);
+                        // LOG OBLIGATORIO: Recepción de Query
+                        log_info(logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s",
+                                query_exec->query_id, query_exec->path_archivo);
 
                         // Delegar query al thread de ejecución dedicado
                         pthread_mutex_lock(&mutex_ejecucion);
@@ -474,7 +468,7 @@ void esperar_mensajes_master()
 
                     // Verificar si hay una query ejecutándose y si coincide con la que debe cancelarse
                     if (query_actual != NULL && query_actual->query_id == query_id_a_cancelar) {
-                        log_info(logger, "## Cancelando Query %d por desconexión de Query Control",
+                        log_debug(logger, "Cancelando Query %d por desconexión de Query Control",
                                 query_actual->query_id);
 
                         // Marcar cancelación pendiente - será verificada en el ciclo de instrucción
@@ -485,7 +479,7 @@ void esperar_mensajes_master()
                         // Notificar al Master que la query fue cancelada
                         notificar_query_cancelada(query_actual->query_id);
 
-                        log_info(logger, "Query %d marcada para cancelación por solicitud del MASTER", query_id_a_cancelar);
+                        log_debug(logger, "Query %d marcada para cancelación por solicitud del MASTER", query_id_a_cancelar);
                     } else if (query_actual != NULL) {
                         log_warning(logger, "Solicitud de cancelación para Query %d, pero ejecutando Query %d - ignorando",
                                    query_id_a_cancelar, query_actual->query_id);
@@ -500,13 +494,14 @@ void esperar_mensajes_master()
 
                 case WORKER_DESALOJAR:
                 {
-                    log_info(logger, "## Solicitud de desalojo con PC recibida del MASTER");
+                    log_debug(logger, "Solicitud de desalojo con PC recibida del MASTER");
 
                     // Deserializar request
                     t_worker_desalojar_request desalojar_req;
                     deserialize_worker_desalojar_request((char*)packet->payload, packet->payload_size, &desalojar_req);
 
-                    log_info(logger, "## Solicitud de desalojo para Query ID: %d", desalojar_req.query_id);
+                    // LOG OBLIGATORIO: Desalojo de Query
+                    log_info(logger, "## Query %d: Desalojada por pedido del Master", desalojar_req.query_id);
 
                     // Marcar desalojo pendiente - será verificado en el ciclo de instrucción
                     desalojo_pendiente = true;
@@ -552,7 +547,7 @@ void notificar_query_cancelada(int query_id) {
                                           NULL);
 
     if (send_packet(socketMaster, cancel_packet)) {
-        log_info(logger, "## Query %d cancelada - notificación enviada al MASTER", query_id);
+        log_debug(logger, "Query %d cancelada - notificación enviada al MASTER", query_id);
     } else {
         log_error(logger, "Error enviando notificación de cancelación para Query %d", query_id);
     }
@@ -577,7 +572,7 @@ void enviar_respuesta_pc_desalojo(int query_id, int pc) {
                                             NULL);
 
     if (send_packet(socketMaster, response_packet)) {
-        log_info(logger, "Query %d desalojada completamente, PC %d enviado al master", query_id, pc);
+        log_debug(logger, "Query %d desalojada completamente, PC %d enviado al master", query_id, pc);
     } else {
         log_error(logger, "Error enviando respuesta PC para Query %d desalojada", query_id);
     }
