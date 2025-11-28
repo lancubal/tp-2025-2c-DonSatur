@@ -1,0 +1,3 @@
+[submodule "pruebas_catedra"]
+	path = pruebas_catedra
+	url = https://github.com/sisoputnfrba/master-of-files-pruebas.git
