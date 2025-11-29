@@ -35,32 +35,32 @@ EOF
 
 ```bash
 # PC2 - Storage
-cd tp-2025-2c-DonSatur/storage
+cd ~/so-deploy/tp-2025-2c-DonSatur/storage
 cp ../configs_entrega/prueba_memoria_worker/storage.config .
 ./bin/storage storage.config
 
 # PC1 - Master
-cd tp-2025-2c-DonSatur/master
+cd ~/so-deploy/tp-2025-2c-DonSatur/master
 cp ../configs_entrega/prueba_memoria_worker/master.config .
 ./bin/master master.config
 
 # PC3 - Worker
-cd tp-2025-2c-DonSatur/worker
+cd ~/so-deploy/tp-2025-2c-DonSatur/worker
 cp ../configs_entrega/prueba_memoria_worker/worker.config .
 # VERIFICAR: ALGORITMO_REEMPLAZO=CLOCK-M
 ./bin/worker worker.config WORKER_01
 
 # Copiar queries al Worker
-cd tp-2025-2c-DonSatur
-cp configs_entrega/prueba_memoria_worker/MEMORIA_WORKER .
-cp configs_entrega/prueba_memoria_worker/MEMORIA_WORKER_2 .
+cd ~/so-deploy/tp-2025-2c-DonSatur
+cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_memoria_worker/MEMORIA_WORKER .
+cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_memoria_worker/MEMORIA_WORKER_2 .
 ```
 
 **Paso 2:** Ejecutar query MEMORIA_WORKER:
 
 ```bash
 # PC4 - Query Control
-cd tp-2025-2c-DonSatur/query_control
+cd ~/so-deploy/tp-2025-2c-DonSatur/query_control
 cp ../configs_entrega/prueba_memoria_worker/query.config .
 ./bin/query_control query.config MEMORIA_WORKER 0
 ```
@@ -82,7 +82,7 @@ cp ../configs_entrega/prueba_memoria_worker/query.config .
 
 ```bash
 # PC4 - Query Control
-cd tp-2025-2c-DonSatur/query_control
+cd ~/so-deploy/tp-2025-2c-DonSatur/query_control
 ./bin/query_control query.config MEMORIA_WORKER_2 0
 ```
 

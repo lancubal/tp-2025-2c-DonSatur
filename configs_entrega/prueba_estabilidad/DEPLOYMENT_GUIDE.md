@@ -40,36 +40,36 @@ EOF
 
 ```bash
 # PC2 - Storage
-cd tp-2025-2c-DonSatur/storage
+cd ~/so-deploy/tp-2025-2c-DonSatur/storage
 cp ../configs_entrega/prueba_estabilidad/storage.config .
 ./bin/storage storage.config
 
 # PC1 - Master
-cd tp-2025-2c-DonSatur/master
+cd ~/so-deploy/tp-2025-2c-DonSatur/master
 cp ../configs_entrega/prueba_estabilidad/master.config .
 ./bin/master master.config
 
 # PC3 - Worker 1
-cd tp-2025-2c-DonSatur/worker
+cd ~/so-deploy/tp-2025-2c-DonSatur/worker
 cp ../configs_entrega/prueba_estabilidad/worker1.config worker.config
 ./bin/worker worker.config WORKER_01
 
 # PC4 - Worker 2
-cd tp-2025-2c-DonSatur/worker
+cd ~/so-deploy/tp-2025-2c-DonSatur/worker
 cp ../configs_entrega/prueba_estabilidad/worker2.config worker.config
 ./bin/worker worker.config WORKER_02
 
 # Copiar queries a todos los Workers (PC3-PC8)
 # En cada Worker:
-cd tp-2025-2c-DonSatur
-cp configs_entrega/prueba_estabilidad/AGING_* .
+cd ~/so-deploy/tp-2025-2c-DonSatur
+cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_estabilidad/AGING_* .
 ```
 
 ### Paso 2: Ejecutar 100 queries en segundo plano (25 de cada script)
 
 ```bash
 # PC1 o PC9 - Query Control
-cd tp-2025-2c-DonSatur/query_control
+cd ~/so-deploy/tp-2025-2c-DonSatur/query_control
 cp ../configs_entrega/prueba_estabilidad/query.config .
 
 # Ejecutar TODAS las queries en background
@@ -88,12 +88,12 @@ echo "100 queries lanzadas en background"
 sleep 45
 
 # PC5 - Worker 3
-cd tp-2025-2c-DonSatur/worker
+cd ~/so-deploy/tp-2025-2c-DonSatur/worker
 cp ../configs_entrega/prueba_estabilidad/worker3.config worker.config
 ./bin/worker worker.config WORKER_03
 
 # PC6 - Worker 4
-cd tp-2025-2c-DonSatur/worker
+cd ~/so-deploy/tp-2025-2c-DonSatur/worker
 cp ../configs_entrega/prueba_estabilidad/worker4.config worker.config
 ./bin/worker worker.config WORKER_04
 ```
@@ -115,12 +115,12 @@ sleep 45
 sleep 45
 
 # PC7 - Worker 5
-cd tp-2025-2c-DonSatur/worker
+cd ~/so-deploy/tp-2025-2c-DonSatur/worker
 cp ../configs_entrega/prueba_estabilidad/worker5.config worker.config
 ./bin/worker worker.config WORKER_05
 
 # PC8 - Worker 6
-cd tp-2025-2c-DonSatur/worker
+cd ~/so-deploy/tp-2025-2c-DonSatur/worker
 cp ../configs_entrega/prueba_estabilidad/worker6.config worker.config
 ./bin/worker worker.config WORKER_06
 ```

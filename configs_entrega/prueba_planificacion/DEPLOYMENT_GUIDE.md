@@ -14,7 +14,7 @@
 
 1. **Compilar el proyecto** en cada computadora:
    ```bash
-   cd tp-2025-2c-DonSatur
+   cd ~/so-deploy/tp-2025-2c-DonSatur
    ./build.sh
    ```
 
@@ -42,7 +42,7 @@ EOF
 
 1. **PC2 - Storage:**
    ```bash
-   cd tp-2025-2c-DonSatur/storage
+   cd ~/so-deploy/tp-2025-2c-DonSatur/storage
    cp ../configs_entrega/prueba_planificacion/storage.config .
    # VERIFICAR: FRESH_START=TRUE
    ./bin/storage storage.config
@@ -50,7 +50,7 @@ EOF
 
 2. **PC1 - Master:**
    ```bash
-   cd tp-2025-2c-DonSatur/master
+   cd ~/so-deploy/tp-2025-2c-DonSatur/master
    cp ../configs_entrega/prueba_planificacion/master.config .
    # VERIFICAR: ALGORITMO_PLANIFICACION=FIFO
    ./bin/master master.config
@@ -58,14 +58,14 @@ EOF
 
 3. **PC3 - Worker 1:**
    ```bash
-   cd tp-2025-2c-DonSatur/worker
+   cd ~/so-deploy/tp-2025-2c-DonSatur/worker
    cp ../configs_entrega/prueba_planificacion/worker1.config worker.config
    ./bin/worker worker.config WORKER_01
    ```
 
 4. **PC4 - Worker 2:**
    ```bash
-   cd tp-2025-2c-DonSatur/worker
+   cd ~/so-deploy/tp-2025-2c-DonSatur/worker
    cp ../configs_entrega/prueba_planificacion/worker2.config worker.config
    ./bin/worker worker.config WORKER_02
    ```
@@ -73,20 +73,20 @@ EOF
 5. **Copiar queries a los Workers:**
    ```bash
    # En PC3 (Worker 1)
-   cd tp-2025-2c-DonSatur
-   cp configs_entrega/prueba_planificacion/FIFO_* .
-   cp configs_entrega/prueba_planificacion/AGING_* .
+   cd ~/so-deploy/tp-2025-2c-DonSatur
+   cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_planificacion/FIFO_* .
+   cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_planificacion/AGING_* .
 
    # En PC4 (Worker 2)
-   cd tp-2025-2c-DonSatur
-   cp configs_entrega/prueba_planificacion/FIFO_* .
-   cp configs_entrega/prueba_planificacion/AGING_* .
+   cd ~/so-deploy/tp-2025-2c-DonSatur
+   cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_planificacion/FIFO_* .
+   cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_planificacion/AGING_* .
    ```
 
 **Paso 2:** Ejecutar queries FIFO (desde PC5 o PC1):
 
 ```bash
-cd tp-2025-2c-DonSatur/query_control
+cd ~/so-deploy/tp-2025-2c-DonSatur/query_control
 cp ../configs_entrega/prueba_planificacion/query.config .
 
 ./bin/query_control query.config FIFO_1 4
@@ -118,7 +118,7 @@ cp ../configs_entrega/prueba_planificacion/query.config .
 **Paso 6:** Ejecutar queries AGING (desde PC5 o PC1):
 
 ```bash
-cd tp-2025-2c-DonSatur/query_control
+cd ~/so-deploy/tp-2025-2c-DonSatur/query_control
 
 ./bin/query_control query.config AGING_1 4
 ./bin/query_control query.config AGING_2 3

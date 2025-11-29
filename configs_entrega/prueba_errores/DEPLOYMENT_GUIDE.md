@@ -33,33 +33,33 @@ EOF
 
 ```bash
 # PC2 - Storage
-cd tp-2025-2c-DonSatur/storage
+cd ~/so-deploy/tp-2025-2c-DonSatur/storage
 cp ../configs_entrega/prueba_errores/storage.config .
 ./bin/storage storage.config
 
 # PC1 - Master
-cd tp-2025-2c-DonSatur/master
+cd ~/so-deploy/tp-2025-2c-DonSatur/master
 cp ../configs_entrega/prueba_errores/master.config .
 ./bin/master master.config
 
 # PC3 - Worker
-cd tp-2025-2c-DonSatur/worker
+cd ~/so-deploy/tp-2025-2c-DonSatur/worker
 cp ../configs_entrega/prueba_errores/worker.config .
 ./bin/worker worker.config WORKER_01
 
 # Copiar queries al Worker
-cd tp-2025-2c-DonSatur
-cp configs_entrega/prueba_errores/ESCRITURA_ARCHIVO_COMMITED .
-cp configs_entrega/prueba_errores/FILE_EXISTENTE .
-cp configs_entrega/prueba_errores/LECTURA_FUERA_DEL_LIMITE .
-cp configs_entrega/prueba_errores/TAG_EXISTENTE .
+cd ~/so-deploy/tp-2025-2c-DonSatur
+cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_errores/ESCRITURA_ARCHIVO_COMMITED .
+cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_errores/FILE_EXISTENTE .
+cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_errores/LECTURA_FUERA_DEL_LIMITE .
+cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_errores/TAG_EXISTENTE .
 ```
 
 **Paso 2:** Ejecutar queries de error UNA POR UNA (todas con prioridad 1):
 
 ```bash
 # PC4 - Query Control
-cd tp-2025-2c-DonSatur/query_control
+cd ~/so-deploy/tp-2025-2c-DonSatur/query_control
 cp ../configs_entrega/prueba_errores/query.config .
 
 # Query 1
