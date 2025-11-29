@@ -744,6 +744,10 @@ char* instruccion_to_string(t_instruccion* instruccion) {
         case WAIT:
             snprintf(buffer, 256, "WAIT %d", instruccion->retardo);
             break;
+        case CREATE:
+            snprintf(buffer, 256, "CREATE %s:%s",
+                    instruccion->archivo, instruccion->tag);
+            break;
         case READ_OP:
             snprintf(buffer, 256, "READ %s:%s %d %d",
                     instruccion->archivo, instruccion->tag,
