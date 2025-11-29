@@ -388,7 +388,8 @@ bool ejecutar_create(t_instruccion* instruccion) {
  * @return true si el truncate fue exitoso, false en caso contrario
  */
 bool ejecutar_truncate(t_instruccion* instruccion) {
-    log_info(logger, "EJECUTAR TRUNCATE"); // SIN ESTE LOG NO ANDA NI IDEA
+    fflush(stdout);  // Forzar flush para debugging
+    fflush(stderr);
 
     log_debug(logger, "Ejecutando TRUNCATE %s:%s %d",
              instruccion->archivo, instruccion->tag, instruccion->tamaño);
@@ -747,6 +748,10 @@ char* instruccion_to_string(t_instruccion* instruccion) {
             break;
         case COMMIT:
             snprintf(buffer, 256, "COMMIT %s:%s",
+                    instruccion->archivo, instruccion->tag);
+            break;
+        case FLUSH:
+            snprintf(buffer, 256, "FLUSH %s:%s",
                     instruccion->archivo, instruccion->tag);
             break;
         case DELETE:
