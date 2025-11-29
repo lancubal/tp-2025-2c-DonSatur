@@ -52,17 +52,16 @@ cp ../configs_entrega/prueba_estabilidad/master.config .
 # PC3 - Worker 1
 cd ~/so-deploy/tp-2025-2c-DonSatur/worker
 cp ../configs_entrega/prueba_estabilidad/worker1.config worker.config
+# Copiar queries ANTES de iniciar Worker
+cp ../configs_entrega/prueba_estabilidad/AGING_* .
 ./bin/worker worker.config WORKER_01
 
 # PC4 - Worker 2
 cd ~/so-deploy/tp-2025-2c-DonSatur/worker
 cp ../configs_entrega/prueba_estabilidad/worker2.config worker.config
+# Copiar queries ANTES de iniciar Worker
+cp ../configs_entrega/prueba_estabilidad/AGING_* .
 ./bin/worker worker.config WORKER_02
-
-# Copiar queries a todos los Workers (PC3-PC8)
-# En cada Worker:
-cd ~/so-deploy/tp-2025-2c-DonSatur
-cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_estabilidad/AGING_* .
 ```
 
 ### Paso 2: Ejecutar 100 queries en segundo plano (25 de cada script)

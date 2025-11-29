@@ -60,6 +60,9 @@ EOF
    ```bash
    cd ~/so-deploy/tp-2025-2c-DonSatur/worker
    cp ../configs_entrega/prueba_planificacion/worker1.config worker.config
+   # Copiar queries ANTES de iniciar Worker
+   cp ../configs_entrega/prueba_planificacion/FIFO_* .
+   cp ../configs_entrega/prueba_planificacion/AGING_* .
    ./bin/worker worker.config WORKER_01
    ```
 
@@ -67,20 +70,10 @@ EOF
    ```bash
    cd ~/so-deploy/tp-2025-2c-DonSatur/worker
    cp ../configs_entrega/prueba_planificacion/worker2.config worker.config
+   # Copiar queries ANTES de iniciar Worker
+   cp ../configs_entrega/prueba_planificacion/FIFO_* .
+   cp ../configs_entrega/prueba_planificacion/AGING_* .
    ./bin/worker worker.config WORKER_02
-   ```
-
-5. **Copiar queries a los Workers:**
-   ```bash
-   # En PC3 (Worker 1)
-   cd ~/so-deploy/tp-2025-2c-DonSatur
-   cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_planificacion/FIFO_* .
-   cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_planificacion/AGING_* .
-
-   # En PC4 (Worker 2)
-   cd ~/so-deploy/tp-2025-2c-DonSatur
-   cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_planificacion/FIFO_* .
-   cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_planificacion/AGING_* .
    ```
 
 **Paso 2:** Ejecutar queries FIFO (desde PC5 o PC1):

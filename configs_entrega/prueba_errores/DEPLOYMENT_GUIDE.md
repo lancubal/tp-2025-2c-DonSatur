@@ -45,14 +45,12 @@ cp ../configs_entrega/prueba_errores/master.config .
 # PC3 - Worker
 cd ~/so-deploy/tp-2025-2c-DonSatur/worker
 cp ../configs_entrega/prueba_errores/worker.config .
+# Copiar queries ANTES de iniciar Worker
+cp ../configs_entrega/prueba_errores/ESCRITURA_ARCHIVO_COMMITED .
+cp ../configs_entrega/prueba_errores/FILE_EXISTENTE .
+cp ../configs_entrega/prueba_errores/LECTURA_FUERA_DEL_LIMITE .
+cp ../configs_entrega/prueba_errores/TAG_EXISTENTE .
 ./bin/worker worker.config WORKER_01
-
-# Copiar queries al Worker
-cd ~/so-deploy/tp-2025-2c-DonSatur
-cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_errores/ESCRITURA_ARCHIVO_COMMITED .
-cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_errores/FILE_EXISTENTE .
-cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_errores/LECTURA_FUERA_DEL_LIMITE .
-cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_errores/TAG_EXISTENTE .
 ```
 
 **Paso 2:** Ejecutar queries de error UNA POR UNA (todas con prioridad 1):

@@ -45,11 +45,9 @@ cp ../configs_entrega/prueba_storage/master.config .
 # PC3 - Worker
 cd ~/so-deploy/tp-2025-2c-DonSatur/worker
 cp ../configs_entrega/prueba_storage/worker.config .
+# Copiar queries ANTES de iniciar Worker
+cp ../configs_entrega/prueba_storage/STORAGE_* .
 ./bin/worker worker.config WORKER_01
-
-# Copiar queries al Worker
-cd ~/so-deploy/tp-2025-2c-DonSatur
-cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_storage/STORAGE_* .
 ```
 
 **Paso 2:** Ejecutar queries STORAGE 1-4 EN ORDEN:

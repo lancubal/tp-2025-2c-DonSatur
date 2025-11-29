@@ -44,16 +44,14 @@ cd ~/so-deploy/tp-2025-2c-DonSatur/master
 cp ../configs_entrega/prueba_memoria_worker/master.config .
 ./bin/master master.config
 
-# PC3 - Worker
+# PC3 - Worker (primero copiar queries)
 cd ~/so-deploy/tp-2025-2c-DonSatur/worker
 cp ../configs_entrega/prueba_memoria_worker/worker.config .
+# Copiar queries al Worker ANTES de iniciar
+cp ../configs_entrega/prueba_memoria_worker/MEMORIA_WORKER .
+cp ../configs_entrega/prueba_memoria_worker/MEMORIA_WORKER_2 .
 # VERIFICAR: ALGORITMO_REEMPLAZO=CLOCK-M
 ./bin/worker worker.config WORKER_01
-
-# Copiar queries al Worker
-cd ~/so-deploy/tp-2025-2c-DonSatur
-cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_memoria_worker/MEMORIA_WORKER .
-cp ~/so-deploy/tp-2025-2c-DonSatur/configs_entrega/prueba_memoria_worker/MEMORIA_WORKER_2 .
 ```
 
 **Paso 2:** Ejecutar query MEMORIA_WORKER:
