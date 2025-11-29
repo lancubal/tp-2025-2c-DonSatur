@@ -40,6 +40,9 @@ echo ""
 # Contador de archivos modificados
 count=0
 
+# Ir al directorio configs_entrega
+cd "$(dirname "$0")"
+
 # Buscar todos los archivos .config en subdirectorios (excepto superblock)
 for config_file in */*.config; do
     if [ -f "$config_file" ] && [[ "$config_file" != */superblock.config ]]; then
@@ -53,7 +56,9 @@ for config_file in */*.config; do
         echo "✅ Actualizado: $config_file"
         ((count++))
     fi
-doneecho ""
+done
+
+echo ""
 echo "✅ Proceso completado: $count archivos actualizados"
 echo ""
 echo "ℹ️  Se crearon backups con extensión .bak"
