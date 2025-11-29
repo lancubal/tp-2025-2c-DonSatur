@@ -6,6 +6,7 @@
 #include <commons/collections/dictionary.h>
 #include <commons/bitarray.h>
 #include <commons/collections/list.h>
+#include <storage_config.h>
 
 // Enumeración para el estado de un File:Tag
 typedef enum {
@@ -52,6 +53,7 @@ typedef struct {
 extern superblock_t* fs_superblock;
 extern bitmap_t* fs_bitmap;
 extern hash_index_t* fs_hash_index;
+extern storage_config_t* storage_config;
 
 /**
  * @brief Crea una nueva estructura de superblock

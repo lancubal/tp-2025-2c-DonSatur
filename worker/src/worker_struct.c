@@ -426,6 +426,8 @@ bool escribir_pagina_modificada_storage(marco_fisico_control_t* marco_victima) {
     char* datos_pagina = malloc(storage_block_size);
 
     pthread_mutex_lock(&mutex_espacio_usuario);
+    // Simular retardo por acceso a memoria (ms)
+    if (worker_config) usleep(worker_config->retardo_memoria * 1000);
     void* direccion_frame = espacio_usuario + entrada->frame * storage_block_size;
     memcpy(datos_pagina, direccion_frame, storage_block_size);
     pthread_mutex_unlock(&mutex_espacio_usuario);
@@ -636,6 +638,8 @@ bool cargar_pagina_desde_storage(filesTag_memoria_t* fileTag, tabla_pagina_t* en
             if (respuesta->op_code == OK && respuesta->payload_size > 0) {
                 // Copiar los datos recibidos al frame asignado en el espacio de usuario
                 pthread_mutex_lock(&mutex_espacio_usuario);
+                // Simular retardo por acceso a memoria (ms)
+                if (worker_config) usleep(worker_config->retardo_memoria * 1000);
                 void* direccion_frame = espacio_usuario + frame_asignado * storage_block_size;
                 memcpy(direccion_frame, respuesta->payload,
                        (respuesta->payload_size > storage_block_size) ? storage_block_size : respuesta->payload_size);
@@ -706,6 +710,8 @@ bool leer(filesTag_memoria_t* fileTag, int direccion_base, char* buffer, int byt
         }
 
         pthread_mutex_lock(&mutex_espacio_usuario);
+        // Simular retardo por acceso a memoria (ms)
+        if (worker_config) usleep(worker_config->retardo_memoria * 1000);
         memcpy(buffer + (bytes - bytes_restantes),
                espacio_usuario + dir_fisica->nro_frame * storage_block_size + offset,
                bytes_a_leer);
@@ -761,6 +767,8 @@ bool escribir(filesTag_memoria_t* fileTag, int direccion_base, char* datos, int 
         }
 
         pthread_mutex_lock(&mutex_espacio_usuario);
+        // Simular retardo por acceso a memoria (ms)
+        if (worker_config) usleep(worker_config->retardo_memoria * 1000);
         memcpy(espacio_usuario + dir_fisica->nro_frame * storage_block_size + offset,
                datos + (bytes - bytes_restantes), bytes_a_escribir);
         pthread_mutex_unlock(&mutex_espacio_usuario);

@@ -647,6 +647,9 @@ void procesar_conexion(void *void_args)
             t_storage_write write_request;
             deserialize_storage_write(packet->payload, packet->payload_size, &write_request);
 
+            // Aplicar retardo de operación configurado
+            usleep(storage_config->retardo_operacion * 1000); // retardo_operacion está en ms
+
             // Ejecutar la operación
             storage_error_t write_error = manejar_storage_write(write_request.query_id, write_request.archivo, write_request.tag,
                                                               write_request.numero_bloque, write_request.datos);
@@ -677,6 +680,9 @@ void procesar_conexion(void *void_args)
             // Deserializar la estructura t_storage_read
             t_storage_read read_request;
             deserialize_storage_read(packet->payload, packet->payload_size, &read_request);
+
+            // Aplicar retardo de operación configurado
+            usleep(storage_config->retardo_operacion * 1000); // retardo_operacion está en ms
 
             // Ejecutar la operación de lectura con archivo y tag separados
             char* datos_leidos = NULL;

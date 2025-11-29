@@ -517,6 +517,9 @@ bool escribir_bloque_fisico(int block_number, const void* data, size_t size) {
         }
     }
 
+    // Simular retardo por acceso a bloque (configurado en ms)
+    if (storage_config) usleep(storage_config->retardo_acceso_bloque * 1000);
+
     // Escribir los datos al inicio del archivo
     size_t written = fwrite(data, 1, size, file);
 
@@ -537,6 +540,9 @@ bool escribir_bloque_fisico(int block_number, const void* data, size_t size) {
 
 bool leer_bloque_fisico(int block_number, void* buffer, size_t size) {
     if (!fs_superblock || !buffer || block_number < 0) return false;
+
+    // Simular retardo por acceso a bloque (configurado en ms)
+    if (storage_config) usleep(storage_config->retardo_acceso_bloque * 1000);
 
     // Verificar que el tamaño no exceda el tamaño de bloque
     if (size > fs_superblock->block_size) return false;
