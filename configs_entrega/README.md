@@ -10,6 +10,11 @@ Cada carpeta de prueba contiene:
 - ✅ Guía de deployment paso a paso (DEPLOYMENT_GUIDE.md)
 - ✅ superblock.config (cuando aplica)
 
+Además, en el directorio raíz de `configs_entrega/`:
+- ✅ **Scripts para lanzar queries** (lanzar_queries_*.sh) - Ver SCRIPTS_QUERIES_README.md
+- ✅ **Script para actualizar IPs** (update_ips.sh)
+- ✅ **Script para restaurar IPs** (restore_ips.sh)
+
 ```
 configs_entrega/
 ├── README.md (este archivo)
