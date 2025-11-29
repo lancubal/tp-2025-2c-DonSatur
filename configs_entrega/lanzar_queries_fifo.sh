@@ -13,22 +13,15 @@ echo ""
 
 cd $QUERY_CONTROL_DIR
 
-echo "[1/4] Ejecutando FIFO_1 con prioridad 4..."
-./bin/query_control $CONFIG FIFO_1 4
-echo ""
+echo "Lanzando queries en background..."
+./bin/query_control $CONFIG FIFO_1 4 &
+./bin/query_control $CONFIG FIFO_2 3 &
+./bin/query_control $CONFIG FIFO_3 5 &
+./bin/query_control $CONFIG FIFO_4 1 &
 
-echo "[2/4] Ejecutando FIFO_2 con prioridad 3..."
-./bin/query_control $CONFIG FIFO_2 3
 echo ""
-
-echo "[3/4] Ejecutando FIFO_3 con prioridad 5..."
-./bin/query_control $CONFIG FIFO_3 5
-echo ""
-
-echo "[4/4] Ejecutando FIFO_4 con prioridad 1..."
-./bin/query_control $CONFIG FIFO_4 1
-echo ""
-
 echo "========================================="
-echo "  Queries FIFO completadas"
+echo "  4 queries FIFO lanzadas concurrentemente"
+echo "  Use 'jobs' para ver el estado"
+echo "  Use 'wait' para esperar a que terminen"
 echo "========================================="
