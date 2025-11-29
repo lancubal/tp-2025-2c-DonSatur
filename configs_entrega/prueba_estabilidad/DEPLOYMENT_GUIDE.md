@@ -19,7 +19,17 @@
 ## Preparación Previa
 
 1. Compilar en todas las PCs
-2. Crear directorios para storage
+2. **Crear directorios en PC2 (Storage):**
+   ```bash
+   mkdir -p /home/utnso/storage/metadata
+   mkdir -p /home/utnso/storage/blocks
+
+   # Crear superblock.config
+   cat > /home/utnso/storage/superblock.config << EOF
+FS_SIZE=65536
+BLOCK_SIZE=16
+EOF
+   ```
 3. Actualizar IPs en TODAS las configs
 
 **NOTA:** Los 4 scripts AGING ya están incluidos en esta carpeta.
@@ -32,7 +42,6 @@
 # PC2 - Storage
 cd tp-2025-2c-DonSatur/storage
 cp ../configs_entrega/prueba_estabilidad/storage.config .
-cp ../configs_entrega/prueba_estabilidad/superblock.config /home/storage/
 ./bin/storage storage.config
 
 # PC1 - Master

@@ -11,7 +11,19 @@
 
 ## Preparación Previa
 
-Compilar, crear directorios, actualizar IPs.
+1. **Compilar** en cada PC
+2. **Crear directorios en PC2 (Storage):**
+   ```bash
+   mkdir -p /home/utnso/storage/metadata
+   mkdir -p /home/utnso/storage/blocks
+
+   # Crear superblock.config
+   cat > /home/utnso/storage/superblock.config << EOF
+FS_SIZE=65536
+BLOCK_SIZE=16
+EOF
+   ```
+3. **Actualizar IPs** en configs
 
 **NOTA:** Los 5 scripts STORAGE ya están incluidos en esta carpeta.
 
@@ -23,7 +35,6 @@ Compilar, crear directorios, actualizar IPs.
 # PC2 - Storage
 cd tp-2025-2c-DonSatur/storage
 cp ../configs_entrega/prueba_storage/storage.config .
-cp ../configs_entrega/prueba_storage/superblock.config /home/storage/
 ./bin/storage storage.config
 
 # PC1 - Master (PRIORIDADES)
@@ -55,9 +66,9 @@ cp ../configs_entrega/prueba_storage/STORAGE_* .
 
 ```bash
 # PC2 - En la terminal del Storage o en otra terminal
-ls -la /home/storage/metadata/
-ls -la /home/storage/blocks/
-cat /home/storage/superblock.config
+ls -la /home/utnso/storage/metadata/
+ls -la /home/utnso/storage/blocks/
+cat /home/utnso/storage/superblock.config
 ```
 
 Verificar:
@@ -85,11 +96,11 @@ Verificar:
 
 ```bash
 # Ver archivos de metadata
-find /home/storage/metadata -type f -exec echo {} \; -exec cat {} \;
+find /home/utnso/storage/metadata -type f -exec echo {} \; -exec cat {} \;
 
 # Contar bloques usados
-ls /home/storage/blocks | wc -l
+ls /home/utnso/storage/blocks | wc -l
 
 # Ver contenido de bloques
-hexdump -C /home/storage/blocks/XXXXX
+hexdump -C /home/utnso/storage/blocks/XXXXX
 ```

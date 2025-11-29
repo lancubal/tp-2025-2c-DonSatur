@@ -22,8 +22,14 @@
 
    **PC2 (Storage):**
    ```bash
-   mkdir -p /home/storage/metadata
-   mkdir -p /home/storage/blocks
+   mkdir -p /home/utnso/storage/metadata
+   mkdir -p /home/utnso/storage/blocks
+
+   # Crear superblock.config
+   cat > /home/utnso/storage/superblock.config << EOF
+FS_SIZE=65536
+BLOCK_SIZE=16
+EOF
    ```
 
 3. **Actualizar IPs** en todos los archivos de configuración según las IPs reales del laboratorio
@@ -38,7 +44,6 @@
    ```bash
    cd tp-2025-2c-DonSatur/storage
    cp ../configs_entrega/prueba_planificacion/storage.config .
-   cp ../configs_entrega/prueba_planificacion/superblock.config /home/storage/
    # VERIFICAR: FRESH_START=TRUE
    ./bin/storage storage.config
    ```

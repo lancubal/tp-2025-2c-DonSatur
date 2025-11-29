@@ -11,7 +11,19 @@
 
 ## Preparación Previa
 
-Compilar, crear directorios, actualizar IPs.
+1. **Compilar** en cada PC
+2. **Crear directorios en PC2 (Storage):**
+   ```bash
+   mkdir -p /home/utnso/storage/metadata
+   mkdir -p /home/utnso/storage/blocks
+
+   # Crear superblock.config
+   cat > /home/utnso/storage/superblock.config << EOF
+FS_SIZE=65536
+BLOCK_SIZE=16
+EOF
+   ```
+3. **Actualizar IPs** en configs
 
 **NOTA:** Los 4 scripts de errores ya están incluidos en esta carpeta.
 
@@ -23,7 +35,6 @@ Compilar, crear directorios, actualizar IPs.
 # PC2 - Storage
 cd tp-2025-2c-DonSatur/storage
 cp ../configs_entrega/prueba_errores/storage.config .
-cp ../configs_entrega/prueba_errores/superblock.config /home/storage/
 ./bin/storage storage.config
 
 # PC1 - Master

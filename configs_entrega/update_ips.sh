@@ -40,22 +40,20 @@ echo ""
 # Contador de archivos modificados
 count=0
 
-# Buscar todos los archivos .config en subdirectorios
-for config_file in *//*.config; do
-    if [ -f "$config_file" ]; then
+# Buscar todos los archivos .config en subdirectorios (excepto superblock)
+for config_file in */*.config; do
+    if [ -f "$config_file" ] && [[ "$config_file" != */superblock.config ]]; then
         # Crear backup
         cp "$config_file" "$config_file.bak"
 
-        # Reemplazar IPs
-        sed -i "s/192\.168\.1\.100/$IP_MASTER/g" "$config_file"
-        sed -i "s/192\.168\.1\.101/$IP_STORAGE/g" "$config_file"
+        # Reemplazar IPs (solo en worker y query que tienen IP_MASTER/IP_STORAGE)
+        sed -i "s/IP_MASTER=.*/IP_MASTER=$IP_MASTER/g" "$config_file"
+        sed -i "s/IP_STORAGE=.*/IP_STORAGE=$IP_STORAGE/g" "$config_file"
 
         echo "✅ Actualizado: $config_file"
         ((count++))
     fi
-done
-
-echo ""
+doneecho ""
 echo "✅ Proceso completado: $count archivos actualizados"
 echo ""
 echo "ℹ️  Se crearon backups con extensión .bak"
