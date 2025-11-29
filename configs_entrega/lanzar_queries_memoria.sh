@@ -13,8 +13,9 @@ echo ""
 
 cd $QUERY_CONTROL_DIR
 
-echo "Lanzando queries en background..."
+echo "Lanzando queries en background con delay..."
 ./bin/query_control $CONFIG MEMORIA_WORKER 0 &
+sleep 2
 ./bin/query_control $CONFIG MEMORIA_WORKER_2 0 &
 
 echo ""

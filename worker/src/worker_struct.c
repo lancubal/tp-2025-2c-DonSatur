@@ -16,7 +16,7 @@ int get_current_query_id() {
 }
 
 // Variables globales del módulo
-char* espacio_usuario = NULL;
+void* espacio_usuario = NULL;
 t_list* filesTags_memoria = NULL;
 t_list* lista_marcos_fisicos_control = NULL;
 t_bitarray* bitmap_frames;

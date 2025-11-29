@@ -403,10 +403,25 @@ bool ejecutar_truncate(t_instruccion* instruccion) {
     bool resultado = solicitar_truncate_archivo(instruccion->archivo, instruccion->tag, instruccion->tamaño, query_actual->query_id);
 
     if (resultado) {
+        // CRÍTICO: Proteger toda la sección de búsqueda/creación/modificación de FileTag
+        pthread_mutex_lock(&mutex_fileTags_memoria);
+
         // Si el truncate fue exitoso en storage, actualizar o crear el FileTag en memoria
-        filesTag_memoria_t* fileTag = buscar_fileTag(instruccion->archivo, instruccion->tag);
+        filesTag_memoria_t* fileTag = NULL;
+
+        // Buscar sin liberar el mutex
+        for (int i = 0; i < list_size(filesTags_memoria); i++) {
+            filesTag_memoria_t* ft = list_get(filesTags_memoria, i);
+            if (ft && strcmp(ft->file, instruccion->archivo) == 0 && strcmp(ft->tag, instruccion->tag) == 0) {
+                fileTag = ft;
+                break;
+            }
+        }
+
         if (fileTag != NULL) {
-            // FileTag existe en memoria - redimensionarlo
+            // FileTag existe - redimensionarlo (ya tenemos el mutex)
+            pthread_mutex_unlock(&mutex_fileTags_memoria);
+
             if (!redimensionar_filetag(fileTag, instruccion->tamaño)) {
                 log_error(logger, "[EJECUTAR TRUNCATE] Error al redimensionar FileTag en memoria para %s:%s",
                          instruccion->archivo, instruccion->tag);
@@ -415,7 +430,9 @@ bool ejecutar_truncate(t_instruccion* instruccion) {
             log_debug(logger, "[EJECUTAR TRUNCATE] FileTag %s:%s redimensionado exitosamente en memoria a %d bytes",
                      instruccion->archivo, instruccion->tag, instruccion->tamaño);
         } else {
-            // FileTag no existe en memoria - crearlo con el nuevo tamaño
+            // FileTag no existe - crearlo (ya tenemos el mutex, inicializar_filetag lo volverá a tomar)
+            pthread_mutex_unlock(&mutex_fileTags_memoria);
+
             fileTag = inicializar_filetag(instruccion->archivo, instruccion->tag, instruccion->tamaño);
             if (fileTag == NULL) {
                 log_error(logger, "[EJECUTAR TRUNCATE] Error al crear FileTag en memoria para %s:%s",

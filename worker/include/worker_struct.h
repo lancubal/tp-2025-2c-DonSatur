@@ -57,6 +57,12 @@ extern pthread_mutex_t mutex_bitmap_frames;         // Protege bitmap_frames
 extern pthread_mutex_t mutex_marcos_control;        // Protege lista_marcos_fisicos_control
 extern pthread_mutex_t mutex_espacio_usuario;       // Protege espacio_usuario
 
+// Variables globales de estructuras de memoria
+extern t_list* filesTags_memoria;                   // Lista de FileTags cargados en memoria
+extern t_list* lista_marcos_fisicos_control;        // Lista de control de marcos físicos
+extern t_bitarray* bitmap_frames;                   // Bitmap de frames ocupados/libres
+extern void* espacio_usuario;                       // Espacio de memoria del usuario
+
 /**
  * @brief Inicializa el subsistema de memoria interna
  */

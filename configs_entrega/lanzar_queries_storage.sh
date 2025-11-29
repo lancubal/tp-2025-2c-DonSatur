@@ -13,10 +13,13 @@ echo ""
 
 cd $QUERY_CONTROL_DIR
 
-echo "Lanzando primeras 4 queries en background..."
+echo "Lanzando primeras 4 queries en background con delay..."
 ./bin/query_control $CONFIG STORAGE_1 0 &
+sleep 1
 ./bin/query_control $CONFIG STORAGE_2 2 &
+sleep 1
 ./bin/query_control $CONFIG STORAGE_3 4 &
+sleep 1
 ./bin/query_control $CONFIG STORAGE_4 6 &
 
 echo ""

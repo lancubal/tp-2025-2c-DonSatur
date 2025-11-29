@@ -13,10 +13,13 @@ echo ""
 
 cd $QUERY_CONTROL_DIR
 
-echo "Lanzando queries en background..."
+echo "Lanzando queries en background con delay..."
 ./bin/query_control $CONFIG FIFO_1 4 &
+sleep 1
 ./bin/query_control $CONFIG FIFO_2 3 &
+sleep 1
 ./bin/query_control $CONFIG FIFO_3 5 &
+sleep 1
 ./bin/query_control $CONFIG FIFO_4 1 &
 
 echo ""
