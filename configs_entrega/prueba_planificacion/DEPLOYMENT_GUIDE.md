@@ -70,12 +70,24 @@ EOF
    ./bin/worker worker.config WORKER_02
    ```
 
+5. **Copiar queries a los Workers:**
+   ```bash
+   # En PC3 (Worker 1)
+   cd tp-2025-2c-DonSatur
+   cp configs_entrega/prueba_planificacion/FIFO_* .
+   cp configs_entrega/prueba_planificacion/AGING_* .
+
+   # En PC4 (Worker 2)
+   cd tp-2025-2c-DonSatur
+   cp configs_entrega/prueba_planificacion/FIFO_* .
+   cp configs_entrega/prueba_planificacion/AGING_* .
+   ```
+
 **Paso 2:** Ejecutar queries FIFO (desde PC5 o PC1):
 
 ```bash
 cd tp-2025-2c-DonSatur/query_control
 cp ../configs_entrega/prueba_planificacion/query.config .
-cp ../configs_entrega/prueba_planificacion/FIFO_* .
 
 ./bin/query_control query.config FIFO_1 4
 ./bin/query_control query.config FIFO_2 3
@@ -103,11 +115,10 @@ cp ../configs_entrega/prueba_planificacion/FIFO_* .
 
 **Paso 5:** Iniciar módulos nuevamente (mismo orden que Parte 1)
 
-**Paso 6:** Ejecutar queries AGING:
+**Paso 6:** Ejecutar queries AGING (desde PC5 o PC1):
 
 ```bash
 cd tp-2025-2c-DonSatur/query_control
-cp ../configs_entrega/prueba_planificacion/AGING_* .
 
 ./bin/query_control query.config AGING_1 4
 ./bin/query_control query.config AGING_2 3

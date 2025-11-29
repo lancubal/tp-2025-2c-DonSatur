@@ -58,6 +58,11 @@ cp ../configs_entrega/prueba_estabilidad/worker1.config worker.config
 cd tp-2025-2c-DonSatur/worker
 cp ../configs_entrega/prueba_estabilidad/worker2.config worker.config
 ./bin/worker worker.config WORKER_02
+
+# Copiar queries a todos los Workers (PC3-PC8)
+# En cada Worker:
+cd tp-2025-2c-DonSatur
+cp configs_entrega/prueba_estabilidad/AGING_* .
 ```
 
 ### Paso 2: Ejecutar 100 queries en segundo plano (25 de cada script)
@@ -66,7 +71,6 @@ cp ../configs_entrega/prueba_estabilidad/worker2.config worker.config
 # PC1 o PC9 - Query Control
 cd tp-2025-2c-DonSatur/query_control
 cp ../configs_entrega/prueba_estabilidad/query.config .
-cp ../configs_entrega/prueba_estabilidad/AGING_* .
 
 # Ejecutar TODAS las queries en background
 for i in {1..25}; do ./bin/query_control query.config AGING_1 20 & done

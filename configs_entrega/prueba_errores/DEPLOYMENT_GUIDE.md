@@ -46,6 +46,13 @@ cp ../configs_entrega/prueba_errores/master.config .
 cd tp-2025-2c-DonSatur/worker
 cp ../configs_entrega/prueba_errores/worker.config .
 ./bin/worker worker.config WORKER_01
+
+# Copiar queries al Worker
+cd tp-2025-2c-DonSatur
+cp configs_entrega/prueba_errores/ESCRITURA_ARCHIVO_COMMITED .
+cp configs_entrega/prueba_errores/FILE_EXISTENTE .
+cp configs_entrega/prueba_errores/LECTURA_FUERA_DEL_LIMITE .
+cp configs_entrega/prueba_errores/TAG_EXISTENTE .
 ```
 
 **Paso 2:** Ejecutar queries de error UNA POR UNA (todas con prioridad 1):
@@ -54,10 +61,6 @@ cp ../configs_entrega/prueba_errores/worker.config .
 # PC4 - Query Control
 cd tp-2025-2c-DonSatur/query_control
 cp ../configs_entrega/prueba_errores/query.config .
-cp ../configs_entrega/prueba_errores/ESCRITURA_ARCHIVO_COMMITED .
-cp ../configs_entrega/prueba_errores/FILE_EXISTENTE .
-cp ../configs_entrega/prueba_errores/LECTURA_FUERA_DEL_LIMITE .
-cp ../configs_entrega/prueba_errores/TAG_EXISTENTE .
 
 # Query 1
 ./bin/query_control query.config ESCRITURA_ARCHIVO_COMMITED 1

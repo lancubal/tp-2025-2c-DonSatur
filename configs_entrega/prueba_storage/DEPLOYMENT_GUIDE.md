@@ -46,6 +46,10 @@ cp ../configs_entrega/prueba_storage/master.config .
 cd tp-2025-2c-DonSatur/worker
 cp ../configs_entrega/prueba_storage/worker.config .
 ./bin/worker worker.config WORKER_01
+
+# Copiar queries al Worker
+cd tp-2025-2c-DonSatur
+cp configs_entrega/prueba_storage/STORAGE_* .
 ```
 
 **Paso 2:** Ejecutar queries STORAGE 1-4 EN ORDEN:
@@ -54,7 +58,6 @@ cp ../configs_entrega/prueba_storage/worker.config .
 # PC4 - Query Control
 cd tp-2025-2c-DonSatur/query_control
 cp ../configs_entrega/prueba_storage/query.config .
-cp ../configs_entrega/prueba_storage/STORAGE_* .
 
 ./bin/query_control query.config STORAGE_1 0
 ./bin/query_control query.config STORAGE_2 2

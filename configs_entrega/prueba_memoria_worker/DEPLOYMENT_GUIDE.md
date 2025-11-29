@@ -49,6 +49,11 @@ cd tp-2025-2c-DonSatur/worker
 cp ../configs_entrega/prueba_memoria_worker/worker.config .
 # VERIFICAR: ALGORITMO_REEMPLAZO=CLOCK-M
 ./bin/worker worker.config WORKER_01
+
+# Copiar queries al Worker
+cd tp-2025-2c-DonSatur
+cp configs_entrega/prueba_memoria_worker/MEMORIA_WORKER .
+cp configs_entrega/prueba_memoria_worker/MEMORIA_WORKER_2 .
 ```
 
 **Paso 2:** Ejecutar query MEMORIA_WORKER:
@@ -57,7 +62,6 @@ cp ../configs_entrega/prueba_memoria_worker/worker.config .
 # PC4 - Query Control
 cd tp-2025-2c-DonSatur/query_control
 cp ../configs_entrega/prueba_memoria_worker/query.config .
-cp ../configs_entrega/prueba_memoria_worker/MEMORIA_WORKER .
 ./bin/query_control query.config MEMORIA_WORKER 0
 ```
 
@@ -78,7 +82,7 @@ cp ../configs_entrega/prueba_memoria_worker/MEMORIA_WORKER .
 
 ```bash
 # PC4 - Query Control
-cp ../configs_entrega/prueba_memoria_worker/MEMORIA_WORKER_2 .
+cd tp-2025-2c-DonSatur/query_control
 ./bin/query_control query.config MEMORIA_WORKER_2 0
 ```
 
