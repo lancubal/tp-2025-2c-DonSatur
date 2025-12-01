@@ -345,6 +345,27 @@ marco_fisico_control_t* elegir_victima_clock_m() {
         return NULL;
     }
 
+    // MOSTRAR ESTADO ANTES DE EJECUTAR CLOCK-M
+    log_debug(logger, "=== ESTADO DE PÁGINAS ANTES DE CLOCK-M ===");
+    log_debug(logger, "Puntero CLOCK actual: %d", puntero_clock);
+    for (int i = 0; i < cantidad_frames; i++) {
+        marco_fisico_control_t* marco = list_get(lista_marcos_fisicos_control, i);
+        if (marco->entrada_asociada != NULL) {
+            tabla_pagina_t* entrada = marco->entrada_asociada;
+            log_debug(logger, "Marco %d: %s:%s/Pág:%d | U=%d M=%d | %s",
+                     i,
+                     marco->file ? marco->file : "NULL",
+                     marco->tag ? marco->tag : "NULL",
+                     entrada->numero_de_pagina_virtual,
+                     entrada->bit_de_Uso ? 1 : 0,
+                     entrada->bit_de_Modificacion ? 1 : 0,
+                     (i == puntero_clock) ? "<-- PUNTERO" : "");
+        } else {
+            log_debug(logger, "Marco %d: LIBRE | %s", i, (i == puntero_clock) ? "<-- PUNTERO" : "");
+        }
+    }
+    log_debug(logger, "==========================================");
+
     int vueltas_completas = 0;
     int posicion_inicial = puntero_clock;
 
@@ -357,6 +378,33 @@ marco_fisico_control_t* elegir_victima_clock_m() {
             // Caso 1: R=0, M=0 (mejor candidato)
             if (!entrada->bit_de_Uso && !entrada->bit_de_Modificacion) {
                 log_debug(logger, "[CLOCK-M] Víctima elegida: marco %d (R=0, M=0)", puntero_clock);
+
+                // MOSTRAR ESTADO DESPUÉS DE EJECUTAR CLOCK-M
+                log_debug(logger, "=== ESTADO DE PÁGINAS DESPUÉS DE CLOCK-M ===");
+                log_debug(logger, "Víctima seleccionada: Marco %d (R=0, M=0)", puntero_clock);
+                int nuevo_puntero = (puntero_clock + 1) % cantidad_frames;
+                for (int i = 0; i < cantidad_frames; i++) {
+                    marco_fisico_control_t* m = list_get(lista_marcos_fisicos_control, i);
+                    if (m->entrada_asociada != NULL) {
+                        tabla_pagina_t* e = m->entrada_asociada;
+                        log_info(logger, "Marco %d: %s:%s/Pág:%d | U=%d M=%d | %s%s",
+                                 i,
+                                 m->file ? m->file : "NULL",
+                                 m->tag ? m->tag : "NULL",
+                                 e->numero_de_pagina_virtual,
+                                 e->bit_de_Uso ? 1 : 0,
+                                 e->bit_de_Modificacion ? 1 : 0,
+                                 (i == puntero_clock) ? "<-- VÍCTIMA " : "",
+                                 (i == nuevo_puntero) ? "<-- NUEVO PUNTERO" : "");
+                    } else {
+                        log_debug(logger, "Marco %d: LIBRE | %s%s",
+                                 i,
+                                 (i == puntero_clock) ? "<-- VÍCTIMA " : "",
+                                 (i == nuevo_puntero) ? "<-- NUEVO PUNTERO" : "");
+                    }
+                }
+                log_debug(logger, "============================================");
+
                 puntero_clock = (puntero_clock + 1) % cantidad_frames;
                 pthread_mutex_unlock(&mutex_marcos_control);
                 return marco_control;
@@ -365,6 +413,33 @@ marco_fisico_control_t* elegir_victima_clock_m() {
             // Caso 2: R=0, M=1 (candidato si no encontramos R=0,M=0)
             if (!entrada->bit_de_Uso && entrada->bit_de_Modificacion && vueltas_completas > 0) {
                 log_debug(logger, "[CLOCK-M] Víctima elegida: marco %d (R=0, M=1)", puntero_clock);
+
+                // MOSTRAR ESTADO DESPUÉS DE EJECUTAR CLOCK-M
+                log_debug(logger, "=== ESTADO DE PÁGINAS DESPUÉS DE CLOCK-M ===");
+                log_debug(logger, "Víctima seleccionada: Marco %d (R=0, M=1) - Segunda vuelta", puntero_clock);
+                int nuevo_puntero = (puntero_clock + 1) % cantidad_frames;
+                for (int i = 0; i < cantidad_frames; i++) {
+                    marco_fisico_control_t* m = list_get(lista_marcos_fisicos_control, i);
+                    if (m->entrada_asociada != NULL) {
+                        tabla_pagina_t* e = m->entrada_asociada;
+                        log_debug(logger, "Marco %d: %s:%s/Pág:%d | U=%d M=%d | %s%s",
+                                 i,
+                                 m->file ? m->file : "NULL",
+                                 m->tag ? m->tag : "NULL",
+                                 e->numero_de_pagina_virtual,
+                                 e->bit_de_Uso ? 1 : 0,
+                                 e->bit_de_Modificacion ? 1 : 0,
+                                 (i == puntero_clock) ? "<-- VÍCTIMA " : "",
+                                 (i == nuevo_puntero) ? "<-- NUEVO PUNTERO" : "");
+                    } else {
+                        log_debug(logger, "Marco %d: LIBRE | %s%s",
+                                 i,
+                                 (i == puntero_clock) ? "<-- VÍCTIMA " : "",
+                                 (i == nuevo_puntero) ? "<-- NUEVO PUNTERO" : "");
+                    }
+                }
+                log_debug(logger, "============================================");
+
                 puntero_clock = (puntero_clock + 1) % cantidad_frames;
                 pthread_mutex_unlock(&mutex_marcos_control);
                 return marco_control;
@@ -391,6 +466,33 @@ marco_fisico_control_t* elegir_victima_clock_m() {
 
     // Si llegamos aca, elegir cualquier página como último recurso
     log_debug(logger, "[CLOCK-M] Usando marco %d como último recurso", puntero_clock);
+
+    // MOSTRAR ESTADO DESPUÉS DE EJECUTAR CLOCK-M (último recurso)
+    log_debug(logger, "=== ESTADO DE PÁGINAS DESPUÉS DE CLOCK-M ===");
+    log_debug(logger, "Víctima seleccionada: Marco %d (ÚLTIMO RECURSO)", puntero_clock);
+    int nuevo_puntero = (puntero_clock + 1) % cantidad_frames;
+    for (int i = 0; i < cantidad_frames; i++) {
+        marco_fisico_control_t* m = list_get(lista_marcos_fisicos_control, i);
+        if (m->entrada_asociada != NULL) {
+            tabla_pagina_t* e = m->entrada_asociada;
+            log_debug(logger, "Marco %d: %s:%s/Pág:%d | U=%d M=%d | %s%s",
+                     i,
+                     m->file ? m->file : "NULL",
+                     m->tag ? m->tag : "NULL",
+                     e->numero_de_pagina_virtual,
+                     e->bit_de_Uso ? 1 : 0,
+                     e->bit_de_Modificacion ? 1 : 0,
+                     (i == puntero_clock) ? "<-- VÍCTIMA " : "",
+                     (i == nuevo_puntero) ? "<-- NUEVO PUNTERO" : "");
+        } else {
+            log_debug(logger, "Marco %d: LIBRE | %s%s",
+                     i,
+                     (i == puntero_clock) ? "<-- VÍCTIMA " : "",
+                     (i == nuevo_puntero) ? "<-- NUEVO PUNTERO" : "");
+        }
+    }
+    log_debug(logger, "============================================");
+
     marco_fisico_control_t* marco_control = list_get(lista_marcos_fisicos_control, puntero_clock);
     puntero_clock = (puntero_clock + 1) % cantidad_frames;
     pthread_mutex_unlock(&mutex_marcos_control);
@@ -729,6 +831,26 @@ bool escribir(filesTag_memoria_t* fileTag, int direccion_base, char* datos, int 
     log_debug(logger, "[ESCRIBIR] Escribiendo: %d bytes en %s:%s desde dirección base %d",
               bytes, fileTag->file, fileTag->tag, direccion_base);
 
+    // MOSTRAR ESTADO ANTES DE ESCRIBIR
+    log_debug(logger, "=== ESTADO DE PÁGINAS ANTES DE ESCRIBIR ===");
+    pthread_mutex_lock(&mutex_marcos_control);
+    for (int i = 0; i < cantidad_frames; i++) {
+        marco_fisico_control_t* marco = list_get(lista_marcos_fisicos_control, i);
+        if (marco->entrada_asociada != NULL) {
+            tabla_pagina_t* entrada = marco->entrada_asociada;
+            log_debug(logger, "Marco %d: %s:%s/Pág:%d | U=%d M=%d",
+                     i,
+                     marco->file ? marco->file : "NULL",
+                     marco->tag ? marco->tag : "NULL",
+                     entrada->numero_de_pagina_virtual,
+                     entrada->bit_de_Uso ? 1 : 0,
+                     entrada->bit_de_Modificacion ? 1 : 0);
+        } else {
+            log_debug(logger, "Marco %d: LIBRE", i);
+        }
+    }
+    pthread_mutex_unlock(&mutex_marcos_control);
+    log_debug(logger, "==========================================");
     int cantidad_paginas = ceil((double)(bytes + (direccion_base % storage_block_size)) / storage_block_size);
     int desplazamiento_inicial = direccion_base % storage_block_size;
 
@@ -784,6 +906,26 @@ bool escribir(filesTag_memoria_t* fileTag, int direccion_base, char* datos, int 
 
     log_debug(logger, "[ESCRIBIR] Escritura completada en %s:%s", fileTag->file, fileTag->tag);
 
+    // MOSTRAR ESTADO DESPUÉS DE ESCRIBIR
+    log_debug(logger, "=== ESTADO DE PÁGINAS DESPUÉS DE ESCRIBIR ===");
+    pthread_mutex_lock(&mutex_marcos_control);
+    for (int i = 0; i < cantidad_frames; i++) {
+        marco_fisico_control_t* marco = list_get(lista_marcos_fisicos_control, i);
+        if (marco->entrada_asociada != NULL) {
+            tabla_pagina_t* entrada = marco->entrada_asociada;
+            log_debug(logger, "Marco %d: %s:%s/Pág:%d | U=%d M=%d",
+                     i,
+                     marco->file ? marco->file : "NULL",
+                     marco->tag ? marco->tag : "NULL",
+                     entrada->numero_de_pagina_virtual,
+                     entrada->bit_de_Uso ? 1 : 0,
+                     entrada->bit_de_Modificacion ? 1 : 0);
+        } else {
+            log_debug(logger, "Marco %d: LIBRE", i);
+        }
+    }
+    pthread_mutex_unlock(&mutex_marcos_control);
+    log_debug(logger, "============================================");
     return true;
 }
 

@@ -392,6 +392,9 @@ void* thread_ejecucion_queries(void* arg) {
 
         ciclo_de_instruccion(query_actual);
 
+        // Sincronizar todas las páginas modificadas antes de liberar la query (FLUSH implícito)
+        sincronizar_todas_las_paginas_modificadas();
+
         // Limpiar query actual y liberar memoria
         free(query_actual->path_archivo);
         free(query_actual);

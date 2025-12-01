@@ -780,12 +780,27 @@ void procesar_conexion(void *void_args)
         case STORAGE_FLUSH:
         {
             log_debug(logger, "Recibido STORAGE_FLUSH");
-            sleep(5); // Simular 5 segundos de procesamiento
 
-            // Respuesta mock exitosa
+            // Deserializar los datos recibidos
+            t_storage_file_op flush_request;
+            deserialize_storage_file_op((char*)packet->payload, packet->payload_size, &flush_request);
+
+            // Aplicar retardo de operación configurado
+            usleep(storage_config->retardo_operacion * 1000);
+
+            // LOG: Esta operación solo confirma que el Worker sincronizó sus páginas modificadas
+            // El Storage no hace nada adicional porque el Worker ya envió todos los WRITEs necesarios
+            log_info(logger, "##%d - Flush de File:Tag %s:%s", flush_request.query_id, flush_request.archivo, flush_request.tag);
+
+            // Preparar respuesta exitosa
             t_packet* response = create_packet(OK, 0, NULL, NULL);
             send_packet(cliente_socket, response);
             destroy_packet(response);
+
+            // Liberar memoria de la deserialización
+            if (flush_request.archivo) free(flush_request.archivo);
+            if (flush_request.tag) free(flush_request.tag);
+
             break;
         }
         case STORAGE_DELETE:

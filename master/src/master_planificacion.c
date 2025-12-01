@@ -727,6 +727,7 @@ void completar_desalojo_query(int query_id, int program_counter, int worker_sock
  * Ejecuta un bucle que aplica aging cada tiempo_aging milisegundos
  * hasta que aging_activo sea false.
  */
+// TODO: REPLANIFICAR CUANDO SE APLIQUE AGING
 void* hilo_aging(void* arg) {
     log_debug(logger, "Hilo de aging iniciado");
 
