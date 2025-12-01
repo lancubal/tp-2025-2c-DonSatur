@@ -32,12 +32,18 @@ pthread_t hilo_planificador;
 pthread_t hilo_aging_thread;
 bool aging_activo = false;
 
+// Semáforo para notificar desalojos por aging
+sem_t sem_desalojo_por_aging;
+bool desalojo_pendiente_por_aging = false;
+pthread_mutex_t mutex_desalojo_aging = PTHREAD_MUTEX_INITIALIZER;
+
 // Puntero a función del algoritmo de planificación
 t_query_conectada* (*algoritmo_planificacion_func)(void) = NULL;
 
 // ==================== DECLARACIONES DE FUNCIONES INTERNAS ====================
 
 static void procesar_asignacion_query_worker(void);
+static void procesar_desalojo_por_aging(void);
 
 // ==================== FUNCIONES AUXILIARES ====================
 
@@ -163,6 +169,11 @@ void inicializar_planificador() {
 
     aging_activo = true;
 
+    // Inicializar semáforo para desalojos por aging
+    sem_init(&sem_desalojo_por_aging, 0, 0);
+    pthread_mutex_init(&mutex_desalojo_aging, NULL);
+    desalojo_pendiente_por_aging = false;
+
     // Establecer el algoritmo de planificación según configuración
     if (string_equals_ignore_case(master_config->algoritmo_planificacion, "FIFO")) {
         algoritmo_planificacion_func = obtener_query_fifo;
@@ -216,20 +227,33 @@ void finalizar_planificador() {
     // Destruir variables de sincronización
     pthread_mutex_destroy(&estado_planificador.mutex_estado);
     pthread_cond_destroy(&estado_planificador.cond_trabajo_disponible);
+    sem_destroy(&sem_desalojo_por_aging);
+    pthread_mutex_destroy(&mutex_desalojo_aging);
 
     log_debug(logger, "Planificador finalizado");
 }
 
 /**
- * @brief Hilo principal de planificación de queries (NUEVA IMPLEMENTACIÓN LIMPIA)
+ * @brief Hilo principal de planificación de queries
  * @param arg Parámetro no utilizado (NULL)
  * @return NULL cuando el hilo termina
  *
+ * Ahora también maneja desalojos por aging mediante semáforo.
+ * Verifica desalojos pendientes en cada iteración para evitar race conditions.
  */
 void* hilo_planificacion(void* arg) {
     log_debug(logger, "Hilo de planificación iniciado (versión refactorizada)");
 
     while (true) {
+        // PRIORIDAD MÁXIMA: Verificar si hay desalojo pendiente por aging (sin bloquear)
+        // Esto se verifica en cada iteración, incluso después de despertar por cond_wait
+        if (sem_trywait(&sem_desalojo_por_aging) == 0) {
+            log_debug(logger, "[PLANIFICADOR] Desalojo por aging detectado en semáforo");
+            procesar_desalojo_por_aging();
+            // Después del desalojo, volver al inicio para reevaluar todo
+            continue;
+        }
+
         pthread_mutex_lock(&estado_planificador.mutex_estado);
 
         // Esperar hasta que haya trabajo disponible O el planificador deje de estar activo
@@ -240,38 +264,53 @@ void* hilo_planificacion(void* arg) {
                      estado_planificador.hay_queries_ready ? "SÍ" : "NO",
                      estado_planificador.hay_workers_disponibles ? "SÍ" : "NO");
 
-        // pthread_cond_wait(): libera el mutex, se duerme, y cuando lo despiertan retoma el mutex
-        pthread_cond_wait(&estado_planificador.cond_trabajo_disponible, &estado_planificador.mutex_estado);
+            // pthread_cond_wait(): libera el mutex, se duerme, y cuando lo despiertan retoma el mutex
+            pthread_cond_wait(&estado_planificador.cond_trabajo_disponible, &estado_planificador.mutex_estado);
 
-        // IMPORTANTE: Reevaluar estado después de despertar para evitar race conditions
-        // Los valores cached pueden estar desactualizados
-        pthread_mutex_lock(&mutex_lista_querys);
-        estado_planificador.hay_queries_ready = evaluar_hay_queries_ready();
-        pthread_mutex_unlock(&mutex_lista_querys);
+            // CRÍTICO: Verificar primero si hay desalojo pendiente (tiene prioridad sobre todo)
+            // Debemos liberar el mutex antes de verificar el semáforo
+            pthread_mutex_unlock(&estado_planificador.mutex_estado);
 
-        pthread_mutex_lock(&mutex_lista_workers);
-        estado_planificador.hay_workers_disponibles = evaluar_hay_workers_disponibles();
-        pthread_mutex_unlock(&mutex_lista_workers);
+            if (sem_trywait(&sem_desalojo_por_aging) == 0) {
+                log_debug(logger, "[PLANIFICADOR] Desalojo por aging detectado después de despertar");
+                procesar_desalojo_por_aging();
+                // Rebloquear y continuar para reevaluar desde el principio
+                pthread_mutex_lock(&estado_planificador.mutex_estado);
+                continue;
+            }
 
-        log_debug(logger, "[PLANIFICADOR] Estado reevaluado después de despertar - Queries ready: %s, Workers disponibles: %s",
-                 estado_planificador.hay_queries_ready ? "SÍ" : "NO",
-                 estado_planificador.hay_workers_disponibles ? "SÍ" : "NO");
-    }
+            pthread_mutex_lock(&estado_planificador.mutex_estado);
 
-    // Si el planificador no está activo, terminar
-    if (!estado_planificador.planificador_activo) {
+            // IMPORTANTE: Reevaluar estado después de despertar para evitar race conditions
+            // Los valores cached pueden estar desactualizados
+            pthread_mutex_lock(&mutex_lista_querys);
+            estado_planificador.hay_queries_ready = evaluar_hay_queries_ready();
+            pthread_mutex_unlock(&mutex_lista_querys);
+
+            pthread_mutex_lock(&mutex_lista_workers);
+            estado_planificador.hay_workers_disponibles = evaluar_hay_workers_disponibles();
+            pthread_mutex_unlock(&mutex_lista_workers);
+
+            log_debug(logger, "[PLANIFICADOR] Estado reevaluado después de despertar - Queries ready: %s, Workers disponibles: %s",
+                     estado_planificador.hay_queries_ready ? "SÍ" : "NO",
+                     estado_planificador.hay_workers_disponibles ? "SÍ" : "NO");
+        }
+
+        // Si el planificador no está activo, terminar
+        if (!estado_planificador.planificador_activo) {
+            pthread_mutex_unlock(&estado_planificador.mutex_estado);
+            break;
+        }
+
+        // Hay trabajo disponible para procesar
+        log_debug(logger, "[PLANIFICADOR] ¡Trabajo disponible detectado! Procesando asignación...");
+
+        // Liberar el mutex del estado mientras procesamos (para no bloquear notificaciones)
         pthread_mutex_unlock(&estado_planificador.mutex_estado);
-        break;
-    }
 
-    // Hay trabajo disponible para procesar
-    log_debug(logger, "[PLANIFICADOR] ¡Trabajo disponible detectado! Procesando asignación...");
-
-    // Liberar el mutex del estado mientras procesamos (para no bloquear notificaciones)
-    pthread_mutex_unlock(&estado_planificador.mutex_estado);
-
-    // Procesar asignación de query a worker
-    procesar_asignacion_query_worker();
+        // Procesar asignación de query a worker
+        // Esta función verifica internamente si hay desalojos pendientes antes de asignar
+        procesar_asignacion_query_worker();
     }
 
     log_debug(logger, "Hilo de planificación terminado");
@@ -280,8 +319,25 @@ void* hilo_planificacion(void* arg) {
 
 /**
  * @brief Procesa una asignación de query a worker
+ *
+ * Verifica primero si hay desalojos pendientes por aging antes de asignar.
+ * Esto evita la race condition donde se asigna una query que debe ser desalojada inmediatamente.
  */
 static void procesar_asignacion_query_worker() {
+    // IMPORTANTE: Verificar primero si hay desalojo pendiente por aging
+    // Esto evita asignar una query que será desalojada inmediatamente
+    pthread_mutex_lock(&mutex_desalojo_aging);
+    bool hay_desalojo_pendiente = desalojo_pendiente_por_aging;
+    pthread_mutex_unlock(&mutex_desalojo_aging);
+
+    if (hay_desalojo_pendiente) {
+        log_debug(logger, "[PLANIFICADOR] Desalojo pendiente detectado, procesando antes de asignar");
+        procesar_desalojo_por_aging();
+        // Después del desalojo, puede que haya un worker disponible
+        // El planificador será notificado y volverá a intentar asignar
+        return;
+    }
+
     // Obtener la siguiente query según el algoritmo configurado
     t_query_conectada* query = obtener_siguiente_query_ready();
     if (query == NULL) {
@@ -326,6 +382,35 @@ static void procesar_asignacion_query_worker() {
     pthread_mutex_unlock(&mutex_lista_workers);
 
     pthread_mutex_unlock(&estado_planificador.mutex_estado);
+}
+
+/**
+ * @brief Procesa un desalojo solicitado por el hilo de aging
+ *
+ * Encuentra la query con menor prioridad ejecutándose y la desaloja.
+ * Esta función es llamada por el hilo planificador cuando recibe señal del semáforo.
+ */
+static void procesar_desalojo_por_aging(void) {
+    pthread_mutex_lock(&mutex_desalojo_aging);
+
+    if (!desalojo_pendiente_por_aging) {
+        pthread_mutex_unlock(&mutex_desalojo_aging);
+        return;
+    }
+
+    desalojo_pendiente_por_aging = false;
+    pthread_mutex_unlock(&mutex_desalojo_aging);
+
+    // Obtener la query con menor prioridad ejecutándose
+    t_query_conectada* query_a_desalojar = obtener_query_menor_prioridad_ejecutando();
+
+    if (query_a_desalojar != NULL) {
+        log_info(logger, "[AGING] Planificador desalojando Query %d (prioridad %d) por cambio de prioridades",
+                query_a_desalojar->query_id, query_a_desalojar->prioridad);
+        desalojar_query(query_a_desalojar);
+    } else {
+        log_debug(logger, "[AGING] No se encontró query para desalojar (posiblemente ya finalizó)");
+    }
 }
 
 /**
@@ -726,8 +811,8 @@ void completar_desalojo_query(int query_id, int program_counter, int worker_sock
  *
  * Ejecuta un bucle que aplica aging cada tiempo_aging milisegundos
  * hasta que aging_activo sea false.
+ * Después del aging, verifica si se requiere replanificación por cambio de prioridades.
  */
-// TODO: REPLANIFICAR CUANDO SE APLIQUE AGING
 void* hilo_aging(void* arg) {
     log_debug(logger, "Hilo de aging iniciado");
 
@@ -745,10 +830,12 @@ void* hilo_aging(void* arg) {
 }
 
 /**
- * @brief Aplica aging a todas las queries en estado READY
+ * @brief Aplica aging a todas las queries en estado READY y replanifica si es necesario
  *
  * Reduce en 1 la prioridad de cada query que ha estado en READY por al menos 1 segundo.
  * El aging solo se aplica a queries con prioridad > 0.
+ * Después del aging, verifica si alguna query en READY tiene mayor prioridad que las
+ * que están ejecutándose y aplica desalojo si corresponde.
  */
 void aplicar_aging() {
     pthread_mutex_lock(&mutex_lista_querys);
@@ -784,7 +871,67 @@ void aplicar_aging() {
         log_debug(logger, "Aging aplicado a %d queries", queries_envejecidas);
     }
 
+    // Después del aging, verificar si hay que replanificar (desalojar)
+    // Una query en READY con mayor prioridad que una ejecutándose debe desalojarla
+    bool requiere_replanificacion = false;
+
+    // Encontrar la query con mayor prioridad en READY
+    t_query_conectada* query_ready_mayor_prioridad = NULL;
+    int mejor_prioridad_ready = INT_MAX;
+
+    for (int i = 0; i < list_size(lista_querys_conectadas); i++) {
+        t_query_conectada* query = list_get(lista_querys_conectadas, i);
+        if (query->estado == QUERY_READY && query->prioridad < mejor_prioridad_ready) {
+            mejor_prioridad_ready = query->prioridad;
+            query_ready_mayor_prioridad = query;
+        }
+    }
+
+    // Si hay una query en READY, verificar si tiene mayor prioridad que alguna ejecutándose
+    if (query_ready_mayor_prioridad != NULL) {
+        log_debug(logger, "[AGING] Mejor query en READY: Query %d (prioridad %d)",
+                 query_ready_mayor_prioridad->query_id, query_ready_mayor_prioridad->prioridad);
+
+        for (int i = 0; i < list_size(lista_querys_conectadas); i++) {
+            t_query_conectada* query_exec = list_get(lista_querys_conectadas, i);
+            if (query_exec->estado == QUERY_EXEC) {
+                log_debug(logger, "[AGING] Comparando contra Query %d en EXEC (prioridad %d): %d < %d = %s",
+                         query_exec->query_id, query_exec->prioridad,
+                         query_ready_mayor_prioridad->prioridad, query_exec->prioridad,
+                         query_ready_mayor_prioridad->prioridad < query_exec->prioridad ? "TRUE" : "FALSE");
+
+                if (query_ready_mayor_prioridad->prioridad < query_exec->prioridad) {
+                    // Hay una query en READY con mayor prioridad que una ejecutándose
+                    requiere_replanificacion = true;
+                    log_debug(logger, "[AGING] Query %d (prioridad %d) en READY tiene mayor prioridad que Query %d (prioridad %d) en EXEC - requiere desalojo",
+                             query_ready_mayor_prioridad->query_id, query_ready_mayor_prioridad->prioridad,
+                             query_exec->query_id, query_exec->prioridad);
+                    break;
+                }
+            }
+        }
+    }
+
     pthread_mutex_unlock(&mutex_lista_querys);
+
+    // Si se requiere replanificación, notificar al planificador mediante semáforo
+    if (requiere_replanificacion) {
+        log_debug(logger, "[AGING] Notificando desalojo requerido al planificador");
+
+        pthread_mutex_lock(&mutex_desalojo_aging);
+        desalojo_pendiente_por_aging = true;
+        pthread_mutex_unlock(&mutex_desalojo_aging);
+
+        // Señalar al planificador que hay un desalojo pendiente
+        sem_post(&sem_desalojo_por_aging);
+
+        // IMPORTANTE: Despertar al planificador si está dormido esperando trabajo
+        pthread_mutex_lock(&estado_planificador.mutex_estado);
+        pthread_cond_signal(&estado_planificador.cond_trabajo_disponible);
+        pthread_mutex_unlock(&estado_planificador.mutex_estado);
+
+        log_debug(logger, "[AGING] Planificador notificado y despertado para procesar desalojo");
+    }
 }
 
 // ==================== FUNCIONES AUXILIARES DE CONVERSIÓN ====================
