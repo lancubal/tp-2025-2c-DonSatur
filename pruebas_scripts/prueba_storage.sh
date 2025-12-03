@@ -19,7 +19,7 @@ echo "3. Query adicional (STORAGE_5)"
 echo "4. Validación final del FS"
 echo "========================================"
 
-LOG_LEVEL="INFO"
+LOG_LEVEL="DEBUG"
 
 # Detectar terminal disponible
 if command -v gnome-terminal >/dev/null 2>&1; then

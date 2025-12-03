@@ -181,6 +181,16 @@ void sincronizar_paginas_modificadas(char* file, char* tag);
 void sincronizar_todas_las_paginas_modificadas();
 
 /*
+    * @brief Limpia los bits de modificación de todas las páginas de un FileTag después de un COMMIT
+    * @param file Nombre del archivo
+    * @param tag Nombre del tag
+    *
+    * Esta función debe llamarse después de un COMMIT exitoso para asegurar que las páginas
+    * que fueron deduplicadas en el Storage no mantengan el bit M=1 en memoria del worker
+*/
+void limpiar_bits_modificacion_filetag(char* file, char* tag);
+
+/*
     * @brief Lee datos de un FileTag en memoria
     * @param fileTag Puntero al FileTag en memoria
     * @param direccion_base Dirección base desde donde leer

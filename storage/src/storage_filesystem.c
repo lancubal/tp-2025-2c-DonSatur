@@ -569,7 +569,31 @@ bool eliminar_bloque_fisico(int block_number) {
     char* path = obtener_path_bloque_fisico(block_number);
     if (!path) return false;
 
+    log_debug(logger, "[VALIDACIÓN LIMPIEZA] === LIMPIANDO BLOQUE FÍSICO %d ===", block_number);
+
+    // Limpiar el contenido del bloque antes de eliminarlo (escribir ceros)
+    char* buffer_limpio = calloc(fs_superblock->block_size, sizeof(char));
+    if (buffer_limpio) {
+        bool limpieza_ok = escribir_bloque_fisico(block_number, buffer_limpio, fs_superblock->block_size);
+        free(buffer_limpio);
+        if (limpieza_ok) {
+            log_debug(logger, "[LIMPIAR BLOQUE] Bloque físico %d limpiado antes de eliminación", block_number);
+            log_debug(logger, "[VALIDACIÓN LIMPIEZA] ✓ Bloque %d: %d bytes escritos a cero",
+                     block_number, fs_superblock->block_size);
+        } else {
+            log_warning(logger, "[VALIDACIÓN LIMPIEZA] × Error al limpiar bloque %d", block_number);
+        }
+    } else {
+        log_error(logger, "[VALIDACIÓN LIMPIEZA] × Error al alocar memoria para limpiar bloque %d", block_number);
+    }
+
     bool success = (remove(path) == 0);
+    if (success) {
+        log_debug(logger, "[VALIDACIÓN LIMPIEZA] ✓ Archivo del bloque %d eliminado: %s", block_number, path);
+    } else {
+        log_warning(logger, "[VALIDACIÓN LIMPIEZA] × Error al eliminar archivo del bloque %d: %s", block_number, path);
+    }
+
     free(path);
 
     return success;
@@ -1065,9 +1089,10 @@ bool agregar_bloque_a_tag(const char* filename, const char* tagname, int physica
     // Cargar metadata actual
     tag_metadata_t* metadata;
     if (!cargar_tag_metadata(filename, tagname, &metadata)) {
-        // Si no existe metadata, crear una nueva
-        metadata = crear_tag_metadata(0, WORK_IN_PROGRESS);
-        if (!metadata) return false;
+        // ERROR: El tag debe existir previamente (creado con CREATE)
+        log_error(logger, "[AGREGAR BLOQUE] No se puede agregar bloque a %s:%s - El tag no existe. Debe crearse primero con CREATE",
+                 filename, tagname);
+        return false;
     }
 
     // Agregar bloque a la lista
@@ -1274,9 +1299,21 @@ bool commit_tag(int query_id, const char* filename, const char* tagname) {
     }
 
     log_debug(logger, "[COMMIT TAG] Iniciando commit de %s:%s con %d bloques", filename, tagname, list_size(metadata->blocks));
+    log_debug(logger, "[VALIDACIÓN COMMIT] === ESTADO ANTES DEL COMMIT ===");
+
+    // Mostrar estado de bloques antes del commit
+    int bloques_count = list_size(metadata->blocks);
+    for (int j = 0; j < bloques_count; j++) {
+        int* blk_ptr = list_get(metadata->blocks, j);
+        if (blk_ptr) {
+            int refs = contar_referencias_bloque_fisico(*blk_ptr);
+            log_debug(logger, "[VALIDACIÓN COMMIT] Bloque lógico %d -> Bloque físico %d (Referencias: %d)",
+                     j, *blk_ptr, refs);
+        }
+    }
+    log_debug(logger, "[VALIDACIÓN COMMIT] =====================================");
 
     // Por cada bloque lógico, aplicar deduplicación
-    int bloques_count = list_size(metadata->blocks);
     for (int i = 0; i < bloques_count; i++) {
         int* physical_block_ptr = list_get(metadata->blocks, i);
         if (!physical_block_ptr) continue;
@@ -1304,6 +1341,12 @@ bool commit_tag(int query_id, const char* filename, const char* tagname) {
             log_debug(logger, "[COMMIT TAG] Deduplicación: bloque %d -> bloque %d (hash: %.8s...)",
                      physical_block_actual, bloque_existente, contenido_hash);
 
+            // Contar referencias antes de la deduplicación
+            int refs_antiguo = contar_referencias_bloque_fisico(physical_block_actual);
+            int refs_nuevo = contar_referencias_bloque_fisico(bloque_existente);
+            log_debug(logger, "[VALIDACIÓN DEDUP] Bloque antiguo %d tiene %d referencias, bloque nuevo %d tiene %d referencias",
+                     physical_block_actual, refs_antiguo, bloque_existente, refs_nuevo);
+
             // Eliminar hard link actual
             if (eliminar_hard_link_bloque(-1, filename, tagname, i)) {
                 // Crear nuevo hard link al bloque existente
@@ -1317,12 +1360,19 @@ bool commit_tag(int query_id, const char* filename, const char* tagname) {
 
                     // Verificar si el bloque físico actual puede liberarse
                     int referencias = contar_referencias_bloque_fisico(physical_block_actual);
+                    log_debug(logger, "[VALIDACIÓN DEDUP] Después de reasignar, bloque %d tiene %d referencias",
+                             physical_block_actual, referencias);
+
                     if (referencias <= 1) {
+                        log_debug(logger, "[VALIDACIÓN DEDUP] Bloque %d será liberado y limpiado", physical_block_actual);
                         // Liberar el bloque físico que ya no se usa
                         marcar_bloque_libre(-1, physical_block_actual);
                         eliminar_hash_entry(physical_block_actual);
                         eliminar_bloque_fisico(physical_block_actual);
                         log_debug(logger, "[COMMIT TAG] Bloque físico %d liberado (sin más referencias)", physical_block_actual);
+                    } else {
+                        log_debug(logger, "[VALIDACIÓN DEDUP] Bloque %d NO se libera (todavía tiene %d referencias)",
+                                 physical_block_actual, referencias);
                     }
                 } else {
                     log_warning(logger, "[COMMIT TAG] Error al crear hard link a bloque existente %d", bloque_existente);
@@ -1342,6 +1392,18 @@ bool commit_tag(int query_id, const char* filename, const char* tagname) {
 
         free(contenido_hash);
     }
+
+    // Mostrar estado final después de la deduplicación
+    log_debug(logger, "[VALIDACIÓN COMMIT] === ESTADO DESPUÉS DEL COMMIT ===");
+    for (int j = 0; j < bloques_count; j++) {
+        int* blk_ptr = list_get(metadata->blocks, j);
+        if (blk_ptr) {
+            int refs = contar_referencias_bloque_fisico(*blk_ptr);
+            log_debug(logger, "[VALIDACIÓN COMMIT] Bloque lógico %d -> Bloque físico %d (Referencias: %d)",
+                     j, *blk_ptr, refs);
+        }
+    }
+    log_debug(logger, "[VALIDACIÓN COMMIT] ======================================");
 
     // Cambiar estado a COMMITED
     metadata->estado = COMMITED;
@@ -1632,13 +1694,20 @@ bool eliminar_tag(const char* filename, const char* tagname) {
         return false;
     }
 
+    log_debug(logger, "[VALIDACIÓN DELETE] === ESTADO ANTES DE ELIMINAR %s:%s ===", filename, tagname);
+    log_debug(logger, "[VALIDACIÓN DELETE] Total de bloques a procesar: %d", list_size(metadata->blocks));
+
     // Recorrer todos los bloques físicos referenciados por este tag
+    int bloques_liberados = 0;
     for (int i = 0; i < list_size(metadata->blocks); i++) {
         int* physical_block_ptr = list_get(metadata->blocks, i);
         if (physical_block_ptr) {
             int physical_block = *physical_block_ptr;
+            int refs_antes = contar_referencias_bloque_fisico(physical_block);
 
             log_debug(logger, "[ELIMINAR TAG] Procesando bloque físico %d", physical_block);
+            log_debug(logger, "[VALIDACIÓN DELETE] Bloque físico %d tiene %d referencias antes de eliminar hard link",
+                     physical_block, refs_antes);
 
             // Eliminar el hard link correspondiente a este bloque lógico
             if (!eliminar_hard_link_bloque(-1, filename, tagname, i)) {
@@ -1649,18 +1718,30 @@ bool eliminar_tag(const char* filename, const char* tagname) {
             int referencias = contar_referencias_bloque_fisico(physical_block);
 
             log_debug(logger, "[ELIMINAR TAG] Bloque físico %d tiene %d referencias restantes", physical_block, referencias);
+            log_debug(logger, "[VALIDACIÓN DELETE] Bloque físico %d: %d refs -> %d refs (Diferencia: %d)",
+                     physical_block, refs_antes, referencias, refs_antes - referencias);
 
             // Si no hay más referencias, marcar el bloque como libre en el bitmap
             if (referencias == 0) {
+                bloques_liberados++;
+                log_debug(logger, "[VALIDACIÓN DELETE] ✓ Bloque físico %d será liberado (sin más referencias)", physical_block);
                 if (fs_bitmap && fs_bitmap->bitarray) {
                     bitarray_clean_bit(fs_bitmap->bitarray, physical_block);
                     log_debug(logger, "[ELIMINAR TAG] Bloque físico %d marcado como libre en bitmap", physical_block);
                 } else {
                     log_error(logger, "[ELIMINAR TAG] Error: bitmap no inicializado");
                 }
+            } else {
+                log_debug(logger, "[VALIDACIÓN DELETE] × Bloque físico %d NO se libera (todavía %d referencias)",
+                         physical_block, referencias);
             }
         }
     }
+
+    log_debug(logger, "[VALIDACIÓN DELETE] === RESUMEN ELIMINACIÓN %s:%s ===", filename, tagname);
+    log_debug(logger, "[VALIDACIÓN DELETE] Total de bloques procesados: %d", list_size(metadata->blocks));
+    log_debug(logger, "[VALIDACIÓN DELETE] Bloques físicos liberados: %d", bloques_liberados);
+    log_debug(logger, "[VALIDACIÓN DELETE] ========================================");
 
     // Liberar metadata
     liberar_tag_metadata(metadata);

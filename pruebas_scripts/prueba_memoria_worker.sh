@@ -66,7 +66,7 @@ EOF
     local fresh_start="$2"
     cat > "$BASE_DIR/storage/storage.config" << EOF
 PUERTO_ESCUCHA=9002
-FRESH_START=TRUE
+FRESH_START=FALSE
 PUNTO_MONTAJE=/home/utnso/storage
 RETARDO_OPERACION=50
 RETARDO_ACCESO_BLOQUE=50
