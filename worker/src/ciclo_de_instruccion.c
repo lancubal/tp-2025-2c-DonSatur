@@ -684,6 +684,9 @@ void ciclo_de_instruccion(t_worker_query_execution* query){
             snprintf(error_msg, sizeof(error_msg), "Error al ejecutar instrucción en PC %d", query->program_counter);
             notificar_error_query(error_msg);
 
+            // Marcar que hubo error (NO sincronizar después)
+            query->error_ocurrido = true;
+
             liberar_instruccion(instruccion);
             break;
         }

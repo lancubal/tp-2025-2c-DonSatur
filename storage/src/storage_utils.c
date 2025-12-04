@@ -221,6 +221,21 @@ void inicializar_estructuras_fs() {
         exit(EXIT_FAILURE);
     }
 
+    // Crear y guardar metadata inicial para el tag BASE
+    tag_metadata_t* metadata_inicial = crear_tag_metadata(0, WORK_IN_PROGRESS);
+    if (!metadata_inicial) {
+        log_error(logger, "Error al crear metadata inicial para tag BASE");
+        exit(EXIT_FAILURE);
+    }
+
+    if (!guardar_tag_metadata("initial_file", "BASE", metadata_inicial)) {
+        log_error(logger, "Error al guardar metadata inicial para tag BASE");
+        liberar_tag_metadata(metadata_inicial);
+        exit(EXIT_FAILURE);
+    }
+
+    liberar_tag_metadata(metadata_inicial);
+
     // Crear contenido del bloque 0 (rellenado con '0')
     char* block_content = malloc(fs_superblock->block_size);
     if (!block_content) {

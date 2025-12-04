@@ -21,6 +21,7 @@ typedef struct {
     int query_id;
     char* path_archivo;
     int program_counter;
+    bool error_ocurrido;  // Flag para indicar si hubo error durante la ejecución
 } t_worker_query_execution;
 
 // Estructuras para operaciones de Storage

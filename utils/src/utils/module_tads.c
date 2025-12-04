@@ -194,6 +194,9 @@ void deserialize_worker_query_execution(char* buffer, size_t size, t_worker_quer
 
     // Deserializar program_counter
     memcpy(&query_exec->program_counter, buffer + offset, sizeof(int));
+
+    // Inicializar error_ocurrido en false (no se serializa, es solo para uso interno del worker)
+    query_exec->error_ocurrido = false;
 }
 
 void serialize_storage_create(t_storage_create* create_op, char** buffer, size_t* size) {

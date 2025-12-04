@@ -392,8 +392,14 @@ void* thread_ejecucion_queries(void* arg) {
 
         ciclo_de_instruccion(query_actual);
 
-        // Sincronizar todas las páginas modificadas antes de liberar la query (FLUSH implícito)
-        sincronizar_todas_las_paginas_modificadas();
+        // Solo sincronizar si la query NO terminó con error
+        // (Si hubo error, no queremos intentar comunicarnos con Storage que puede estar caído)
+        if (!query_actual->error_ocurrido) {
+            // Sincronizar todas las páginas modificadas antes de liberar la query (FLUSH implícito)
+            sincronizar_todas_las_paginas_modificadas();
+        } else {
+            log_debug(logger, "Query terminó con error - omitiendo sincronización de páginas");
+        }
 
         // Limpiar query actual y liberar memoria
         free(query_actual->path_archivo);
