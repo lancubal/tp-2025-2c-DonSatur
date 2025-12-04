@@ -436,10 +436,45 @@ echo "========================================"
 echo "PARTE 1: Ejecutando queries STORAGE_1 a STORAGE_4"
 echo "========================================"
 
-storage_queries=("STORAGE_1" "STORAGE_2" "STORAGE_3" "STORAGE_4")
-execute_queries "${storage_queries[@]}"
+# Ejecutar STORAGE_1
+echo ""
+echo "----------------------------------------"
+echo "Ejecutando STORAGE_1..."
+echo "----------------------------------------"
+execute_query "STORAGE_1" "0"
+echo ""
+echo "Query STORAGE_1 enviada. Presiona ENTER cuando haya finalizado..."
+read
 
-wait_for_completion
+# Ejecutar STORAGE_2
+echo ""
+echo "----------------------------------------"
+echo "Ejecutando STORAGE_2..."
+echo "----------------------------------------"
+execute_query "STORAGE_2" "2"
+echo ""
+echo "Query STORAGE_2 enviada. Presiona ENTER cuando haya finalizado..."
+read
+
+# Ejecutar STORAGE_3
+echo ""
+echo "----------------------------------------"
+echo "Ejecutando STORAGE_3..."
+echo "----------------------------------------"
+execute_query "STORAGE_3" "4"
+echo ""
+echo "Query STORAGE_3 enviada. Presiona ENTER cuando haya finalizado..."
+read
+
+# Ejecutar STORAGE_4
+echo ""
+echo "----------------------------------------"
+echo "Ejecutando STORAGE_4..."
+echo "----------------------------------------"
+execute_query "STORAGE_4" "6"
+echo ""
+echo "Query STORAGE_4 enviada. Presiona ENTER cuando haya finalizado..."
+read
 
 # Validar estado del filesystem después de las primeras queries
 validate_stage_1

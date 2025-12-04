@@ -1390,6 +1390,11 @@ bool commit_tag(int query_id, const char* filename, const char* tagname) {
 
             // Eliminar hard link actual
             if (eliminar_hard_link_bloque(-1, filename, tagname, i)) {
+                // Verificar si el bloque anterior puede liberarse después de eliminar el hard link
+                int referencias_antiguo = contar_referencias_bloque_fisico(physical_block_actual);
+                log_info(logger, "[LIBERACIÓN BLOQUE DEDUP] Bloque físico %d: %d referencias restantes después de eliminar hard link",
+                         physical_block_actual, referencias_antiguo);
+
                 // Crear nuevo hard link al bloque existente
                 if (crear_hard_link_bloque(-1, filename, tagname, i, bloque_existente)) {
                     // LOG OBLIGATORIO: Deduplicación de Bloque
@@ -1399,15 +1404,18 @@ bool commit_tag(int query_id, const char* filename, const char* tagname) {
                     // Actualizar la metadata
                     *physical_block_ptr = bloque_existente;
 
-                    // NOTA: NO liberamos el bloque físico aquí durante la deduplicación
-                    // El bitmap se mantiene ocupado hasta que el bloque pierda TODAS sus referencias
-                    // Esto evita desincronización entre bitmap y hard links
-                    // La liberación ocurrirá cuando:
-                    // - Copy-on-Write lo reemplace y pierda sus últimas referencias
-                    // - Un DELETE elimine el tag que contiene el último hard link
-                    int referencias = contar_referencias_bloque_fisico(physical_block_actual);
-                    log_info(logger, "[DEDUP SIN LIBERACIÓN] Bloque físico %d: %d referencias (bitmap se mantiene ocupado)",
-                             physical_block_actual, referencias);
+                    // Liberar el bloque físico si quedó sin referencias después de la deduplicación
+                    if (referencias_antiguo <= 1) {
+                        log_info(logger, "[LIBERACIÓN BLOQUE DEDUP] Bloque físico %d será LIBERADO por deduplicación (sin más referencias)",
+                                 physical_block_actual);
+                        marcar_bloque_libre(-1, physical_block_actual);
+                        eliminar_bloque_fisico(physical_block_actual);
+                        eliminar_hash_entry(physical_block_actual);
+                        log_info(logger, "[LIBERACIÓN BLOQUE DEDUP] Bloque físico %d liberado completamente", physical_block_actual);
+                    } else {
+                        log_info(logger, "[LIBERACIÓN BLOQUE DEDUP] × Bloque físico %d NO se libera (todavía tiene %d referencias)",
+                                 physical_block_actual, referencias_antiguo);
+                    }
                 } else {
                     log_warning(logger, "[COMMIT TAG] Error al crear hard link a bloque existente %d", bloque_existente);
                     // Revertir: volver a crear el hard link original
@@ -1817,12 +1825,12 @@ bool eliminar_tag(const char* filename, const char* tagname) {
             log_info(logger, "[LIBERACIÓN BLOQUE] Bloque físico %d: %d refs -> %d refs (Diferencia: %d)",
                      physical_block, refs_antes, referencias, refs_antes - referencias);
 
-            // Si no hay más referencias, marcar el bloque como libre en el bitmap
-            if (referencias == 0) {
+            // Si no hay más referencias lógicas (<=1 significa solo archivo físico), marcar el bloque como libre
+            if (referencias <= 1) {
                 bloques_liberados++;
                 log_info(logger, "[LIBERACIÓN BLOQUE] ✓ Bloque físico %d será LIBERADO por DELETE (sin más referencias)", physical_block);
                 if (fs_bitmap && fs_bitmap->bitarray) {
-                    bitarray_clean_bit(fs_bitmap->bitarray, physical_block);
+                    marcar_bloque_libre(-1, physical_block);
                     eliminar_bloque_fisico(physical_block);
                     eliminar_hash_entry(physical_block);
                     log_info(logger, "[LIBERACIÓN BLOQUE] ✓ Bloque físico %d liberado completamente: bitmap actualizado, archivo eliminado y limpiado con ceros, hash removido", physical_block);
