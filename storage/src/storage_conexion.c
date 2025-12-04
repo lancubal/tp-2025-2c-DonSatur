@@ -142,7 +142,7 @@ storage_error_t manejar_storage_create(int query_id, const char* archivo, const 
         // Verificar si el tag ya existe
         if (existe_tag(archivo, tag)) {
             storage_log_error(logger, STORAGE_ERROR_FILE_TAG_PREEXISTENTE,
-                            string_from_format("El tag %s:%s ya existe", archivo, tag));
+                            string_from_format("CREATE fallido: El File:Tag %s:%s ya existe", archivo, tag));
             return STORAGE_ERROR_FILE_TAG_PREEXISTENTE;
         }
     }
@@ -255,7 +255,7 @@ storage_error_t manejar_storage_tag(int query_id, const char* archivo_origen, co
     // Verificar que el tag destino no exista ya
     if (existe_tag(archivo_destino, tag_destino)) {
         storage_log_error(logger, STORAGE_ERROR_FILE_TAG_PREEXISTENTE,
-                        string_from_format("Tag destino %s:%s ya existe", archivo_destino, tag_destino));
+                        string_from_format("TAG fallido: El File:Tag destino %s:%s ya existe", archivo_destino, tag_destino));
         return STORAGE_ERROR_FILE_TAG_PREEXISTENTE;
     }
 
