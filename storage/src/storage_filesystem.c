@@ -69,7 +69,23 @@ bitmap_t* crear_bitmap(int total_blocks) {
     bitmap->file_size = (total_blocks + 7) / 8; // Redondear hacia arriba
     bitmap->fd = -1;
     bitmap->mapped_memory = NULL;
-    bitmap->bitarray = NULL;
+
+    // Crear buffer en memoria para el bitarray (inicializado en ceros)
+    void* buffer = calloc(bitmap->file_size, 1);
+    if (!buffer) {
+        free(bitmap);
+        return NULL;
+    }
+
+    // Crear bitarray usando el buffer
+    bitmap->bitarray = bitarray_create_with_mode(buffer, bitmap->file_size, LSB_FIRST);
+    if (!bitmap->bitarray) {
+        free(buffer);
+        free(bitmap);
+        return NULL;
+    }
+
+    bitmap->mapped_memory = buffer; // Guardar referencia para liberarlo después
 
     return bitmap;
 }
@@ -145,26 +161,21 @@ bool cargar_bitmap_desde_archivo(const char* path) {
 }
 
 bool guardar_bitmap_en_archivo(const char* path) {
-    if (!fs_bitmap) return false;
+    if (!fs_bitmap || !fs_bitmap->bitarray) return false;
 
-    // Si ya está mapeado, sincronizar cambios
-    if (fs_bitmap->mapped_memory && fs_bitmap->mapped_memory != MAP_FAILED) {
+    // Si ya está mapeado con archivo (fd >= 0), sincronizar cambios
+    if (fs_bitmap->fd >= 0 && fs_bitmap->mapped_memory && fs_bitmap->mapped_memory != MAP_FAILED) {
         return msync(fs_bitmap->mapped_memory, fs_bitmap->file_size, MS_SYNC) == 0;
     }
 
-    // Crear archivo vacío del tamaño correcto
+    // Caso: bitmap en memoria, necesitamos escribirlo a archivo
     FILE* file = fopen(path, "wb");
     if (!file) return false;
 
-    // Escribir ceros inicialmente
-    char* zero_data = calloc(fs_bitmap->file_size, 1);
-    if (!zero_data) {
-        fclose(file);
-        return false;
-    }
-
-    size_t written = fwrite(zero_data, 1, fs_bitmap->file_size, file);
-    free(zero_data);
+    // Escribir el contenido del bitarray al archivo
+    // El bitarray internamente usa un buffer que podemos obtener
+    void* bitmap_data = fs_bitmap->bitarray->bitarray; // Buffer interno del bitarray
+    size_t written = fwrite(bitmap_data, 1, fs_bitmap->file_size, file);
     fclose(file);
 
     return written == fs_bitmap->file_size;
@@ -569,7 +580,7 @@ bool eliminar_bloque_fisico(int block_number) {
     char* path = obtener_path_bloque_fisico(block_number);
     if (!path) return false;
 
-    log_debug(logger, "[VALIDACIÓN LIMPIEZA] === LIMPIANDO BLOQUE FÍSICO %d ===", block_number);
+    log_info(logger, "[LIMPIEZA BLOQUE] === LIMPIANDO Y ELIMINANDO BLOQUE FÍSICO %d ===", block_number);
 
     // Limpiar el contenido del bloque antes de eliminarlo (escribir ceros)
     char* buffer_limpio = calloc(fs_superblock->block_size, sizeof(char));
@@ -577,21 +588,20 @@ bool eliminar_bloque_fisico(int block_number) {
         bool limpieza_ok = escribir_bloque_fisico(block_number, buffer_limpio, fs_superblock->block_size);
         free(buffer_limpio);
         if (limpieza_ok) {
-            log_debug(logger, "[LIMPIAR BLOQUE] Bloque físico %d limpiado antes de eliminación", block_number);
-            log_debug(logger, "[VALIDACIÓN LIMPIEZA] ✓ Bloque %d: %d bytes escritos a cero",
+            log_info(logger, "[LIMPIEZA BLOQUE] ✓ Bloque físico %d limpiado (%d bytes escritos a cero)",
                      block_number, fs_superblock->block_size);
         } else {
-            log_warning(logger, "[VALIDACIÓN LIMPIEZA] × Error al limpiar bloque %d", block_number);
+            log_warning(logger, "[LIMPIEZA BLOQUE] × Error al limpiar bloque %d", block_number);
         }
     } else {
-        log_error(logger, "[VALIDACIÓN LIMPIEZA] × Error al alocar memoria para limpiar bloque %d", block_number);
+        log_error(logger, "[LIMPIEZA BLOQUE] × Error al alocar memoria para limpiar bloque %d", block_number);
     }
 
     bool success = (remove(path) == 0);
     if (success) {
-        log_debug(logger, "[VALIDACIÓN LIMPIEZA] ✓ Archivo del bloque %d eliminado: %s", block_number, path);
+        log_info(logger, "[LIMPIEZA BLOQUE] ✓ Archivo del bloque %d eliminado: %s", block_number, path);
     } else {
-        log_warning(logger, "[VALIDACIÓN LIMPIEZA] × Error al eliminar archivo del bloque %d: %s", block_number, path);
+        log_warning(logger, "[LIMPIEZA BLOQUE] × Error al eliminar archivo del bloque %d: %s (errno: %d)", block_number, path, errno);
     }
 
     free(path);
@@ -1168,12 +1178,17 @@ bool reducir_tamaño_archivo(const char* filename, const char* tagname, tag_meta
         // Verificar si este bloque físico tiene más referencias
         int referencias = contar_referencias_bloque_fisico(physical_block);
 
+        log_info(logger, "[LIBERACIÓN BLOQUE] Bloque físico %d: %d referencias restantes", physical_block, referencias);
+
         // Si solo tiene 1 referencia (el archivo físico original), marcar como libre
         if (referencias <= 1) {
+            log_info(logger, "[LIBERACIÓN BLOQUE] ✓ Bloque físico %d será LIBERADO (sin más referencias)", physical_block);
             marcar_bloque_libre(-1, physical_block);
-            log_debug(logger, "[REDUCIR TAMAÑO ARCHIVO] Bloque físico %d marcado como libre (sin más referencias)", physical_block);
+            eliminar_bloque_fisico(physical_block);
+            eliminar_hash_entry(physical_block);
+            log_info(logger, "[LIBERACIÓN BLOQUE] ✓ Bloque físico %d liberado completamente: bitmap actualizado, archivo eliminado y limpiado con ceros, hash removido", physical_block);
         } else {
-            log_debug(logger, "[REDUCIR TAMAÑO ARCHIVO] Bloque físico %d mantiene %d referencias", physical_block, referencias);
+            log_info(logger, "[LIBERACIÓN BLOQUE] × Bloque físico %d NO se libera (todavía tiene %d referencias)", physical_block, referencias);
         }
 
         // Remover de la lista de metadata
@@ -1195,6 +1210,17 @@ bool aumentar_tamaño_archivo(const char* filename, const char* tagname, tag_met
     if (!existe_bloque_fisico(0)) {
         log_error(logger, "[AUMENTAR TAMAÑO ARCHIVO] El bloque físico 0 no existe");
         return false;
+    }
+
+    // LOG: Mostrar contenido del bloque físico 0 antes de crear hard links
+    char buffer_bloque0[block_size];
+    if (leer_bloque_fisico(0, buffer_bloque0, block_size)) {
+        char hex_preview[65] = {0};
+        int bytes_to_show = block_size < 16 ? block_size : 16;
+        for (int b = 0; b < bytes_to_show; b++) {
+            sprintf(hex_preview + (b * 2), "%02x", (unsigned char)buffer_bloque0[b]);
+        }
+        log_info(logger, "[TRUNCATE INIT] Bloque físico 0 contenido actual (hex): %s", hex_preview);
     }
 
     // Agregar bloques lógicos apuntando al bloque físico 0
@@ -1327,6 +1353,15 @@ bool commit_tag(int query_id, const char* filename, const char* tagname) {
             continue;
         }
 
+        // LOG: Mostrar contenido del bloque en hexadecimal (primeros 16 bytes o todo si es menor)
+        char hex_preview[65] = {0}; // 16 bytes * 2 hex chars + espacios + null terminator
+        int bytes_to_show = fs_superblock->block_size < 16 ? fs_superblock->block_size : 16;
+        for (int b = 0; b < bytes_to_show; b++) {
+            sprintf(hex_preview + (b * 2), "%02x", (unsigned char)buffer[b]);
+        }
+        log_info(logger, "[COMMIT DEDUP] Bloque lógico %d -> Bloque físico %d, contenido (hex): %s",
+                 i, physical_block_actual, hex_preview);
+
         // Calcular hash del contenido
         char* contenido_hash = calcular_hash_md5(buffer, fs_superblock->block_size);
         if (!contenido_hash) {
@@ -1334,10 +1369,16 @@ bool commit_tag(int query_id, const char* filename, const char* tagname) {
             continue;
         }
 
+        log_info(logger, "[COMMIT DEDUP] Bloque lógico %d hash calculado: %.16s...", i, contenido_hash);
+
+        log_info(logger, "[COMMIT DEDUP] Bloque lógico %d hash calculado: %.16s...", i, contenido_hash);
+
         // Buscar si ya existe un bloque con este hash
         int bloque_existente = buscar_bloque_por_hash(contenido_hash);
 
         if (bloque_existente != -1 && bloque_existente != physical_block_actual) {
+            log_info(logger, "[COMMIT DEDUP] ✓ DEDUPLICACIÓN DETECTADA: Bloque físico %d duplica contenido del bloque %d (hash: %.8s...)",
+                     physical_block_actual, bloque_existente, contenido_hash);
             log_debug(logger, "[COMMIT TAG] Deduplicación: bloque %d -> bloque %d (hash: %.8s...)",
                      physical_block_actual, bloque_existente, contenido_hash);
 
@@ -1358,22 +1399,15 @@ bool commit_tag(int query_id, const char* filename, const char* tagname) {
                     // Actualizar la metadata
                     *physical_block_ptr = bloque_existente;
 
-                    // Verificar si el bloque físico actual puede liberarse
+                    // NOTA: NO liberamos el bloque físico aquí durante la deduplicación
+                    // El bitmap se mantiene ocupado hasta que el bloque pierda TODAS sus referencias
+                    // Esto evita desincronización entre bitmap y hard links
+                    // La liberación ocurrirá cuando:
+                    // - Copy-on-Write lo reemplace y pierda sus últimas referencias
+                    // - Un DELETE elimine el tag que contiene el último hard link
                     int referencias = contar_referencias_bloque_fisico(physical_block_actual);
-                    log_debug(logger, "[VALIDACIÓN DEDUP] Después de reasignar, bloque %d tiene %d referencias",
+                    log_info(logger, "[DEDUP SIN LIBERACIÓN] Bloque físico %d: %d referencias (bitmap se mantiene ocupado)",
                              physical_block_actual, referencias);
-
-                    if (referencias <= 1) {
-                        log_debug(logger, "[VALIDACIÓN DEDUP] Bloque %d será liberado y limpiado", physical_block_actual);
-                        // Liberar el bloque físico que ya no se usa
-                        marcar_bloque_libre(-1, physical_block_actual);
-                        eliminar_hash_entry(physical_block_actual);
-                        eliminar_bloque_fisico(physical_block_actual);
-                        log_debug(logger, "[COMMIT TAG] Bloque físico %d liberado (sin más referencias)", physical_block_actual);
-                    } else {
-                        log_debug(logger, "[VALIDACIÓN DEDUP] Bloque %d NO se libera (todavía tiene %d referencias)",
-                                 physical_block_actual, referencias);
-                    }
                 } else {
                     log_warning(logger, "[COMMIT TAG] Error al crear hard link a bloque existente %d", bloque_existente);
                     // Revertir: volver a crear el hard link original
@@ -1385,8 +1419,14 @@ bool commit_tag(int query_id, const char* filename, const char* tagname) {
         } else if (bloque_existente == -1) {
             // No existe duplicado, agregar hash al índice
             agregar_hash_entry(contenido_hash, physical_block_actual);
+            log_info(logger, "[COMMIT DEDUP] × NO hay duplicado para bloque físico %d - agregando hash %.8s... al índice",
+                     physical_block_actual, contenido_hash);
             log_debug(logger, "[COMMIT TAG] Hash agregado al índice: bloque %d (hash: %.8s...)",
                      physical_block_actual, contenido_hash);
+        } else {
+            // bloque_existente == physical_block_actual
+            log_info(logger, "[COMMIT DEDUP] = Bloque físico %d ya está en el índice de hash (no requiere acción)",
+                     physical_block_actual);
         }
         // Si bloque_existente == physical_block_actual, el bloque ya está en el índice
 
@@ -1498,10 +1538,44 @@ bool escribir_bloque_logico(int query_id, const char* filename, const char* tagn
     if (referencias > 1) {
         log_debug(logger, "[ESCRIBIR BLOQUE] Copy-on-write necesario (múltiples referencias)");
 
-        // Buscar un bloque físico libre
-        int nuevo_bloque = buscar_bloque_libre();
+        // Buscar un bloque físico libre que no tenga referencias activas
+        // Iteramos directamente sobre el bitmap en lugar de llamar buscar_bloque_libre() repetidamente
+        int nuevo_bloque = -1;
+
+        if (!fs_bitmap || !fs_bitmap->bitarray) {
+            log_error(logger, "[ESCRIBIR BLOQUE] Bitmap no inicializado");
+            liberar_tag_metadata(metadata);
+            return false;
+        }
+
+        for (int i = 0; i < fs_bitmap->total_blocks; i++) {
+            // Verificar que esté libre en el bitmap
+            if (bitarray_test_bit(fs_bitmap->bitarray, i)) {
+                continue; // Está ocupado según bitmap
+            }
+
+            // Verificar que no sea el mismo bloque actual
+            if (i == physical_block_actual) {
+                log_debug(logger, "[ESCRIBIR BLOQUE COW] Bloque %d es el actual, omitiendo", i);
+                continue;
+            }
+
+            // Verificar que realmente no tenga hard links activos
+            int refs_candidato = contar_referencias_bloque_fisico(i);
+            if (refs_candidato > 0) {
+                log_warning(logger, "[ESCRIBIR BLOQUE COW] Bloque %d marcado libre en bitmap pero tiene %d referencias activas, omitiendo",
+                           i, refs_candidato);
+                continue;
+            }
+
+            // Este bloque es válido
+            nuevo_bloque = i;
+            log_debug(logger, "[ESCRIBIR BLOQUE] Bloque libre seleccionado para COW: %d (actual: %d)", nuevo_bloque, physical_block_actual);
+            break;
+        }
+
         if (nuevo_bloque < 0) {
-            log_error(logger, "[ESCRIBIR BLOQUE] No hay bloques físicos libres disponibles");
+            log_error(logger, "[ESCRIBIR BLOQUE] No hay bloques físicos libres disponibles sin referencias activas");
             liberar_tag_metadata(metadata);
             return false;
         }
@@ -1530,6 +1604,22 @@ bool escribir_bloque_logico(int query_id, const char* filename, const char* tagn
             return false;
         }
 
+        // Verificar si el bloque anterior puede liberarse después del COW
+        int referencias_antiguo = contar_referencias_bloque_fisico(physical_block_actual);
+        log_info(logger, "[LIBERACIÓN BLOQUE COW] Bloque físico %d: %d referencias restantes después de eliminar hard link",
+                 physical_block_actual, referencias_antiguo);
+
+        if (referencias_antiguo <= 1) {
+            log_info(logger, "[LIBERACIÓN BLOQUE COW] ✓ Bloque físico %d será LIBERADO por COW (sin más referencias)", physical_block_actual);
+            marcar_bloque_libre(-1, physical_block_actual);
+            eliminar_bloque_fisico(physical_block_actual);
+            eliminar_hash_entry(physical_block_actual);
+            log_info(logger, "[LIBERACIÓN BLOQUE COW] ✓ Bloque físico %d liberado completamente", physical_block_actual);
+        } else {
+            log_info(logger, "[LIBERACIÓN BLOQUE COW] × Bloque físico %d NO se libera (todavía tiene %d referencias)",
+                     physical_block_actual, referencias_antiguo);
+        }
+
         // Crear hard link al nuevo bloque
         if (!crear_hard_link_bloque(-1, filename, tagname, block_index, nuevo_bloque)) {
             log_error(logger, "[ESCRIBIR BLOQUE] Error al crear hard link al nuevo bloque %d", nuevo_bloque);
@@ -1549,9 +1639,14 @@ bool escribir_bloque_logico(int query_id, const char* filename, const char* tagn
         bloque_a_escribir = nuevo_bloque;
         log_debug(logger, "[ESCRIBIR BLOQUE] Copy-on-write completado: bloque lógico %d ahora apunta a bloque físico %d",
                  block_index, nuevo_bloque);
+        log_info(logger, "[ESCRIBIR BLOQUE COW] Bloque físico ANTERIOR: %d, bloque físico NUEVO: %d, escribir en: %d",
+                physical_block_actual, nuevo_bloque, bloque_a_escribir);
     } else {
         log_debug(logger, "[ESCRIBIR BLOQUE] Escritura directa (única referencia)");
     }
+
+    log_info(logger, "[ESCRIBIR BLOQUE] ANTES DE ESCRIBIR: bloque_a_escribir=%d, physical_block_actual=%d, block_index=%d",
+             bloque_a_escribir, physical_block_actual, block_index);
 
     // Escribir los datos en el bloque físico
     if (!escribir_bloque_fisico(bloque_a_escribir, data, size)) {
@@ -1559,6 +1654,8 @@ bool escribir_bloque_logico(int query_id, const char* filename, const char* tagn
         liberar_tag_metadata(metadata);
         return false;
     }
+
+    log_info(logger, "[ESCRIBIR BLOQUE] DESPUÉS DE ESCRIBIR: Se escribió en bloque físico %d", bloque_a_escribir);
 
     // Guardar metadata actualizada
     if (!guardar_tag_metadata(filename, tagname, metadata)) {
@@ -1717,22 +1814,23 @@ bool eliminar_tag(const char* filename, const char* tagname) {
             // Contar referencias restantes al bloque físico usando stat()
             int referencias = contar_referencias_bloque_fisico(physical_block);
 
-            log_debug(logger, "[ELIMINAR TAG] Bloque físico %d tiene %d referencias restantes", physical_block, referencias);
-            log_debug(logger, "[VALIDACIÓN DELETE] Bloque físico %d: %d refs -> %d refs (Diferencia: %d)",
+            log_info(logger, "[LIBERACIÓN BLOQUE] Bloque físico %d: %d refs -> %d refs (Diferencia: %d)",
                      physical_block, refs_antes, referencias, refs_antes - referencias);
 
             // Si no hay más referencias, marcar el bloque como libre en el bitmap
             if (referencias == 0) {
                 bloques_liberados++;
-                log_debug(logger, "[VALIDACIÓN DELETE] ✓ Bloque físico %d será liberado (sin más referencias)", physical_block);
+                log_info(logger, "[LIBERACIÓN BLOQUE] ✓ Bloque físico %d será LIBERADO por DELETE (sin más referencias)", physical_block);
                 if (fs_bitmap && fs_bitmap->bitarray) {
                     bitarray_clean_bit(fs_bitmap->bitarray, physical_block);
-                    log_debug(logger, "[ELIMINAR TAG] Bloque físico %d marcado como libre en bitmap", physical_block);
+                    eliminar_bloque_fisico(physical_block);
+                    eliminar_hash_entry(physical_block);
+                    log_info(logger, "[LIBERACIÓN BLOQUE] ✓ Bloque físico %d liberado completamente: bitmap actualizado, archivo eliminado y limpiado con ceros, hash removido", physical_block);
                 } else {
-                    log_error(logger, "[ELIMINAR TAG] Error: bitmap no inicializado");
+                    log_error(logger, "[LIBERACIÓN BLOQUE] Error: bitmap no inicializado, no se puede liberar bloque %d", physical_block);
                 }
             } else {
-                log_debug(logger, "[VALIDACIÓN DELETE] × Bloque físico %d NO se libera (todavía %d referencias)",
+                log_info(logger, "[LIBERACIÓN BLOQUE] × Bloque físico %d NO se libera (todavía tiene %d referencias)",
                          physical_block, referencias);
             }
         }

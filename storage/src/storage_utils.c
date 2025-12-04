@@ -236,7 +236,7 @@ void inicializar_estructuras_fs() {
 
     liberar_tag_metadata(metadata_inicial);
 
-    // Crear contenido del bloque 0 (rellenado con '0')
+    // Crear contenido con ceros para bloques iniciales
     char* block_content = malloc(fs_superblock->block_size);
     if (!block_content) {
         log_error(logger, "Error al asignar memoria para contenido del bloque inicial");
@@ -245,7 +245,7 @@ void inicializar_estructuras_fs() {
 
     memset(block_content, '0', fs_superblock->block_size);
 
-    // Escribir el bloque físico 0
+    // Escribir el bloque físico 0 para initial_file
     if (!escribir_bloque_fisico(0, block_content, fs_superblock->block_size)) {
         log_error(logger, "Error al escribir bloque físico 0");
         free(block_content);
@@ -254,6 +254,13 @@ void inicializar_estructuras_fs() {
 
     // Marcar bloque 0 como ocupado
     marcar_bloque_ocupado(0, 0);
+
+    // Guardar bitmap actualizado en disco
+    if (!guardar_bitmap_en_archivo(bitmap_path)) {
+        log_error(logger, "Error al guardar bitmap actualizado después de marcar bloque 0");
+        free(block_content);
+        exit(EXIT_FAILURE);
+    }
 
     // Calcular y agregar hash del bloque 0
     char* hash_bloque_0 = calcular_hash_md5(block_content, fs_superblock->block_size);
