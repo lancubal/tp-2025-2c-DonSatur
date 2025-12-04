@@ -823,7 +823,7 @@ bool leer(filesTag_memoria_t* fileTag, int direccion_base, char* buffer, int byt
 
         log_debug(logger, "[LEER] Leído %d bytes del marco %d con offset %d", bytes_a_leer, dir_fisica->nro_frame, offset);
     }
-    log_debug(logger, "[LEER] Lectura completada de %s:%s", fileTag->file, fileTag->tag);
+    log_debug(logger, "[LEER] Lectura completada de %s:%s, leido: %s", fileTag->file, fileTag->tag, buffer);
     return true;
 }
 

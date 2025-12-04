@@ -19,7 +19,7 @@ echo "3. Query adicional (STORAGE_5)"
 echo "4. Validación final del FS"
 echo "========================================"
 
-LOG_LEVEL="DEBUG"
+LOG_LEVEL="INFO"
 
 # Detectar terminal disponible
 if command -v gnome-terminal >/dev/null 2>&1; then
@@ -66,7 +66,7 @@ EOF
     # Storage config
     cat > "$BASE_DIR/storage/storage.config" << EOF
 PUERTO_ESCUCHA=9002
-FRESH_START=TRUE
+FRESH_START=FALSE
 PUNTO_MONTAJE=/home/utnso/storage
 RETARDO_OPERACION=50
 RETARDO_ACCESO_BLOQUE=50

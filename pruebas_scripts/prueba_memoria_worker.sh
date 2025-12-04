@@ -8,7 +8,7 @@
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASE_DIR="$(dirname "$SCRIPT_DIR")"
-LOG_LEVEL="DEBUG"
+LOG_LEVEL="INFO"
 
 echo "========================================"
 echo "PRUEBA DE MEMORIA WORKER - TP 2025 2C"
