@@ -300,6 +300,13 @@ direccion_fisica_t* traducir_direccion(filesTag_memoria_t* fileTag, int direccio
     // 5. Traducción Final y Actualización de Bits
     resultado->nro_frame = entrada->frame;
 
+    // LOG OBLIGATORIO: Bloque encontrado en Memoria (Memoria Hit)
+    int query_id = get_current_query_id();
+    if (query_id >= 0) {
+        log_info(logger, "Query %d: - Memoria Hit - File: %s - Tag: %s - Pagina: %d",
+                query_id, fileTag->file, fileTag->tag, nro_pagina_virtual);
+    }
+
     // Actualizar Bit de Uso y el timestamp para LRU/CLOCK-M
     entrada->bit_de_Uso = true;
     entrada->ultima_referencia = time(NULL);
@@ -701,6 +708,29 @@ int manejar_page_fault(filesTag_memoria_t* fileTag, tabla_pagina_t* entrada_fall
 
     log_debug(logger, "[PAGE FAULT] Página %d de %s:%s cargada en marco %d",
           entrada_fallida->numero_de_pagina_virtual, fileTag->file, fileTag->tag, frame_asignado);
+
+    // MOSTRAR ESTADO FINAL DE LA MEMORIA DESPUÉS DEL REEMPLAZO COMPLETO
+    if (query_id >= 0 && contar_frames_libres() == 0) {
+        // Solo si fue un reemplazo (no había frames libres)
+        log_debug(logger, "=== ESTADO FINAL DE LA MEMORIA ===");
+        for (int i = 0; i < cantidad_frames; i++) {
+            marco_fisico_control_t* m = list_get(lista_marcos_fisicos_control, i);
+            if (m->entrada_asociada != NULL) {
+                tabla_pagina_t* e = m->entrada_asociada;
+                log_debug(logger, "Marco %d: %s:%s/Pág:%d | U=%d M=%d%s",
+                         i,
+                         m->file ? m->file : "NULL",
+                         m->tag ? m->tag : "NULL",
+                         e->numero_de_pagina_virtual,
+                         e->bit_de_Uso ? 1 : 0,
+                         e->bit_de_Modificacion ? 1 : 0,
+                         (i == frame_asignado) ? " | <-- NUEVA PÁGINA" : "");
+            } else {
+                log_debug(logger, "Marco %d: LIBRE", i);
+            }
+        }
+        log_debug(logger, "==================================");
+    }
 
     return frame_asignado;
 }

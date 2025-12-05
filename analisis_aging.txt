@@ -1,0 +1,307 @@
+======================================================================
+   ANÁLISIS DE PLANIFICACIÓN CON PRIORIDADES Y AGING
+======================================================================
+
+[*] Configuración del Sistema
+----------------------------------------------------------------------
+  Algoritmo de Planificación: PRIORIDADES
+  Tiempo de Aging:            5000 ms
+
+  Workers Conectados:         2
+    - Worker 1 conectado a las 01:23:02:837
+    - Worker 2 conectado a las 01:23:04:944
+
+----------------------------------------------------------------------
+CRONOLOGÍA DE EVENTOS
+----------------------------------------------------------------------
+
+[01:23:12:994] >>> QUERY LLEGÓ <<<
+  Query ID:            1
+  Archivo:             AGING_1
+  Prioridad Inicial:   4
+  Nivel de Multiprog:  1
+
+[01:23:12:997] >>> QUERY ASIGNADA <<<
+  Query 1 → Worker 1
+  Estado: EJECUTANDO
+
+[01:23:12:997] >>> CAMBIO DE ESTADO <<<
+  Query 1: READY → EXEC
+
+[01:23:14:031] >>> QUERY LLEGÓ <<<
+  Query ID:            2
+  Archivo:             AGING_2
+  Prioridad Inicial:   3
+  Nivel de Multiprog:  2
+
+[01:23:14:032] >>> QUERY ASIGNADA <<<
+  Query 2 → Worker 2
+  Estado: EJECUTANDO
+
+[01:23:14:036] >>> CAMBIO DE ESTADO <<<
+  Query 2: READY → EXEC
+
+[01:23:15:025] >>> QUERY LLEGÓ <<<
+  Query ID:            3
+  Archivo:             AGING_3
+  Prioridad Inicial:   5
+  Nivel de Multiprog:  3
+
+[01:23:16:178] >>> QUERY LLEGÓ <<<
+  Query ID:            4
+  Archivo:             AGING_4
+  Prioridad Inicial:   1
+  Nivel de Multiprog:  4
+
+[01:23:16:179] >>> DESALOJO INICIADO <<<
+  Query 1 en Worker 1 marcada para desalojo
+  Motivo: Query de mayor prioridad necesita el worker
+
+[01:23:16:179] >>> CAMBIO DE ESTADO <<<
+  Query 1: EXEC → DESALOJANDO
+
+[01:23:16:273] >>> QUERY ASIGNADA <<<
+  Query 4 → Worker 1
+  Estado: EJECUTANDO
+
+[01:23:16:273] >>> DESALOJO COMPLETADO <<<
+  Query 1 desalojada del Worker 1
+  PC guardado:         25
+  Nuevo estado:        READY (esperando reasignación)
+
+[01:23:16:273] >>> CAMBIO DE ESTADO <<<
+  Query 1: DESALOJANDO → READY
+
+[01:23:16:273] >>> CAMBIO DE ESTADO <<<
+  Query 4: READY → EXEC
+
+[01:23:19:848] >>> AGING: PRIORIDAD MEJORADA <<<
+  Query 1 ganó prioridad por aging
+  Cambio: 4 → 3
+
+[01:23:19:850] >>> AGING: PRIORIDAD MEJORADA <<<
+  Query 3 ganó prioridad por aging
+  Cambio: 5 → 4
+
+[01:23:19:851] >>> AGING EVALUANDO <<<
+  Hilo de Aging detectó Query 1 esperando en READY
+  Prioridad actual: 3
+
+[01:23:24:854] >>> AGING EVALUANDO <<<
+  Hilo de Aging detectó Query 1 esperando en READY
+  Prioridad actual: 2
+
+[01:23:24:854] >>> AGING: PRIORIDAD MEJORADA <<<
+  Query 1 ganó prioridad por aging
+  Cambio: 3 → 2
+
+[01:23:24:854] >>> AGING: PRIORIDAD MEJORADA <<<
+  Query 3 ganó prioridad por aging
+  Cambio: 4 → 3
+
+[01:23:24:856] >>> AGING DESENCADENÓ DESALOJO <<<
+  ¡El aging provocó que se desaloje Query 2!
+  Query desalojada tenía prioridad: 3
+  Motivo: Una query en READY ahora tiene mayor prioridad
+
+[01:23:24:857] >>> DESALOJO INICIADO <<<
+  Query 2 en Worker 2 marcada para desalojo
+  Motivo: Query de mayor prioridad necesita el worker
+
+[01:23:24:857] >>> CAMBIO DE ESTADO <<<
+  Query 2: EXEC → DESALOJANDO
+
+[01:23:24:972] >>> DESALOJO COMPLETADO <<<
+  Query 2 desalojada del Worker 2
+  PC guardado:         85
+  Nuevo estado:        READY (esperando reasignación)
+
+[01:23:24:973] >>> CAMBIO DE ESTADO <<<
+  Query 2: DESALOJANDO → READY
+
+[01:23:24:982] >>> QUERY ASIGNADA <<<
+  Query 1 → Worker 2
+  Estado: EJECUTANDO
+
+[01:23:24:996] >>> CAMBIO DE ESTADO <<<
+  Query 1: READY → EXEC
+
+[01:23:29:855] >>> AGING: PRIORIDAD MEJORADA <<<
+  Query 2 ganó prioridad por aging
+  Cambio: 3 → 2
+
+[01:23:29:856] >>> AGING EVALUANDO <<<
+  Hilo de Aging detectó Query 2 esperando en READY
+  Prioridad actual: 2
+
+[01:23:29:856] >>> AGING: PRIORIDAD MEJORADA <<<
+  Query 3 ganó prioridad por aging
+  Cambio: 3 → 2
+
+[01:23:34:856] >>> AGING: PRIORIDAD MEJORADA <<<
+  Query 2 ganó prioridad por aging
+  Cambio: 2 → 1
+
+[01:23:34:857] >>> AGING EVALUANDO <<<
+  Hilo de Aging detectó Query 2 esperando en READY
+  Prioridad actual: 1
+
+[01:23:34:857] >>> AGING: PRIORIDAD MEJORADA <<<
+  Query 3 ganó prioridad por aging
+  Cambio: 2 → 1
+
+[01:23:34:858] >>> AGING DESENCADENÓ DESALOJO <<<
+  ¡El aging provocó que se desaloje Query 1!
+  Query desalojada tenía prioridad: 2
+  Motivo: Una query en READY ahora tiene mayor prioridad
+
+[01:23:34:858] >>> DESALOJO INICIADO <<<
+  Query 1 en Worker 2 marcada para desalojo
+  Motivo: Query de mayor prioridad necesita el worker
+
+[01:23:34:858] >>> CAMBIO DE ESTADO <<<
+  Query 1: EXEC → DESALOJANDO
+
+[01:23:34:907] >>> DESALOJO COMPLETADO <<<
+  Query 1 desalojada del Worker 2
+  PC guardado:         116
+  Nuevo estado:        READY (esperando reasignación)
+
+[01:23:34:907] >>> CAMBIO DE ESTADO <<<
+  Query 1: DESALOJANDO → READY
+
+[01:23:34:908] >>> QUERY ASIGNADA <<<
+  Query 2 → Worker 2
+  Estado: EJECUTANDO
+
+[01:23:34:908] >>> CAMBIO DE ESTADO <<<
+  Query 2: READY → EXEC
+
+[01:23:39:859] >>> AGING: PRIORIDAD MEJORADA <<<
+  Query 1 ganó prioridad por aging
+  Cambio: 2 → 1
+
+[01:23:39:859] >>> AGING: PRIORIDAD MEJORADA <<<
+  Query 3 ganó prioridad por aging
+  Cambio: 1 → 0
+
+[01:23:39:860] >>> AGING EVALUANDO <<<
+  Hilo de Aging detectó Query 3 esperando en READY
+  Prioridad actual: 0
+
+[01:23:39:874] >>> AGING DESENCADENÓ DESALOJO <<<
+  ¡El aging provocó que se desaloje Query 2!
+  Query desalojada tenía prioridad: 1
+  Motivo: Una query en READY ahora tiene mayor prioridad
+
+[01:23:39:876] >>> DESALOJO INICIADO <<<
+  Query 2 en Worker 2 marcada para desalojo
+  Motivo: Query de mayor prioridad necesita el worker
+
+[01:23:39:876] >>> CAMBIO DE ESTADO <<<
+  Query 2: EXEC → DESALOJANDO
+
+[01:23:39:954] >>> DESALOJO COMPLETADO <<<
+  Query 2 desalojada del Worker 2
+  PC guardado:         129
+  Nuevo estado:        READY (esperando reasignación)
+
+[01:23:39:954] >>> CAMBIO DE ESTADO <<<
+  Query 2: DESALOJANDO → READY
+
+[01:23:39:961] >>> QUERY ASIGNADA <<<
+  Query 3 → Worker 2
+  Estado: EJECUTANDO
+
+[01:23:39:961] >>> CAMBIO DE ESTADO <<<
+  Query 3: READY → EXEC
+
+[01:23:44:873] >>> AGING: PRIORIDAD MEJORADA <<<
+  Query 1 ganó prioridad por aging
+  Cambio: 1 → 0
+
+[01:23:44:874] >>> AGING EVALUANDO <<<
+  Hilo de Aging detectó Query 1 esperando en READY
+  Prioridad actual: 0
+
+[01:23:44:874] >>> AGING: PRIORIDAD MEJORADA <<<
+  Query 2 ganó prioridad por aging
+  Cambio: 1 → 0
+
+[01:23:44:875] >>> AGING DESENCADENÓ DESALOJO <<<
+  ¡El aging provocó que se desaloje Query 4!
+  Query desalojada tenía prioridad: 1
+  Motivo: Una query en READY ahora tiene mayor prioridad
+
+[01:23:44:876] >>> CAMBIO DE ESTADO <<<
+  Query 4: EXEC → DESALOJANDO
+
+[01:23:44:879] >>> DESALOJO INICIADO <<<
+  Query 4 en Worker 1 marcada para desalojo
+  Motivo: Query de mayor prioridad necesita el worker
+
+[01:23:44:937] >>> DESALOJO COMPLETADO <<<
+  Query 4 desalojada del Worker 1
+  PC guardado:         227
+  Nuevo estado:        READY (esperando reasignación)
+
+[01:23:44:937] >>> CAMBIO DE ESTADO <<<
+  Query 4: DESALOJANDO → READY
+
+[01:23:44:941] >>> QUERY ASIGNADA <<<
+  Query 1 → Worker 1
+  Estado: EJECUTANDO
+
+[01:23:44:971] >>> CAMBIO DE ESTADO <<<
+  Query 1: READY → EXEC
+
+[01:23:49:875] >>> AGING: PRIORIDAD MEJORADA <<<
+  Query 4 ganó prioridad por aging
+  Cambio: 1 → 0
+
+[01:23:49:876] >>> AGING EVALUANDO <<<
+  Hilo de Aging detectó Query 2 esperando en READY
+  Prioridad actual: 0
+
+[01:23:51:058] >>> CAMBIO DE ESTADO <<<
+  Query 1: EXEC → EXIT
+
+[01:23:51:071] >>> QUERY ASIGNADA <<<
+  Query 2 → Worker 1
+  Estado: EJECUTANDO
+
+[01:23:51:084] >>> CAMBIO DE ESTADO <<<
+  Query 2: READY → EXEC
+
+[01:23:54:878] >>> AGING EVALUANDO <<<
+  Hilo de Aging detectó Query 4 esperando en READY
+  Prioridad actual: 0
+
+[01:23:58:185] >>> CAMBIO DE ESTADO <<<
+  Query 2: EXEC → EXIT
+
+[01:23:58:194] >>> QUERY ASIGNADA <<<
+  Query 4 → Worker 1
+  Estado: EJECUTANDO
+
+[01:23:58:194] >>> CAMBIO DE ESTADO <<<
+  Query 4: READY → EXEC
+
+[01:24:02:341] >>> CAMBIO DE ESTADO <<<
+  Query 4: EXEC → EXIT
+
+[01:24:08:549] >>> CAMBIO DE ESTADO <<<
+  Query 3: EXEC → EXIT
+
+----------------------------------------------------------------------
+RESUMEN DE LA EJECUCIÓN
+----------------------------------------------------------------------
+[*] Estadísticas de Queries
+----------------------------------------------------------------------
+  Total de Queries:           4
+  Queries Completadas:        4
+  Desalojos Totales:          5
+  Cambios de Prioridad:       13
+  Evaluaciones de Aging:      8
+  Desalojos por Aging:        4 echo 
+----------------------------------------------------------------------

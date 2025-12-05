@@ -1,0 +1,700 @@
+========================================
+ANÁLISIS DEL FILESYSTEM - TP 2025 2C
+========================================
+Punto de montaje: /home/utnso/storage
+
+
+
+========================================
+1. CONFIGURACIÓN DEL SUPERBLOCK
+========================================
+[OK] Archivo superblock.config encontrado
+
+FS_SIZE=65536
+BLOCK_SIZE=16
+
+Tamaño del filesystem: 65536 bytes
+Tamaño de bloque: 16 bytes
+Total de bloques disponibles: 4096 bloques
+
+========================================
+2. ARCHIVOS BASE
+========================================
+[FILE] Archivo 1: initial_file
+   Tags asociados: 1
+   Tags:
+      - BASE
+
+[FILE] Archivo 2: RESIDENT_EVIL
+   Tags asociados: 10
+   Tags:
+      - 7
+      - 0
+      - 9
+      - 4
+      - 6
+      - 3
+      - 8
+      - 1
+      - 5
+      - 2
+
+Total de archivos base: 2
+
+========================================
+3. TAGS Y METADATA
+========================================
+[TAG] Tag 1: initial_file:BASE
+   [META] Metadata:
+      Tamaño: 16 bytes
+      Estado: COMMITED
+      Bloques físicos asignados: [0]
+      Mapeo lógico → físico:
+         Bloque lógico 0 → Bloque físico 0
+      Total de bloques: 1
+   [BLOCK] Bloques lógicos: 1 archivos .dat
+
+[TAG] Tag 2: RESIDENT_EVIL:0
+   [META] Metadata:
+      Tamaño: 64 bytes
+      Estado: COMMITED
+      Bloques físicos asignados: [2,1,1,1]
+      Mapeo lógico → físico:
+         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 1 → Bloque físico 1
+         Bloque lógico 2 → Bloque físico 1
+         Bloque lógico 3 → Bloque físico 1
+      Total de bloques: 4
+   [BLOCK] Bloques lógicos: 4 archivos .dat
+
+[TAG] Tag 3: RESIDENT_EVIL:1
+   [META] Metadata:
+      Tamaño: 64 bytes
+      Estado: COMMITED
+      Bloques físicos asignados: [2,3,1,1]
+      Mapeo lógico → físico:
+         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 1 → Bloque físico 3
+         Bloque lógico 2 → Bloque físico 1
+         Bloque lógico 3 → Bloque físico 1
+      Total de bloques: 4
+   [BLOCK] Bloques lógicos: 4 archivos .dat
+
+[TAG] Tag 4: RESIDENT_EVIL:2
+   [META] Metadata:
+      Tamaño: 64 bytes
+      Estado: COMMITED
+      Bloques físicos asignados: [2,4,1,1]
+      Mapeo lógico → físico:
+         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 1 → Bloque físico 4
+         Bloque lógico 2 → Bloque físico 1
+         Bloque lógico 3 → Bloque físico 1
+      Total de bloques: 4
+   [BLOCK] Bloques lógicos: 4 archivos .dat
+
+[TAG] Tag 5: RESIDENT_EVIL:3
+   [META] Metadata:
+      Tamaño: 64 bytes
+      Estado: COMMITED
+      Bloques físicos asignados: [2,5,1,1]
+      Mapeo lógico → físico:
+         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 1 → Bloque físico 5
+         Bloque lógico 2 → Bloque físico 1
+         Bloque lógico 3 → Bloque físico 1
+      Total de bloques: 4
+   [BLOCK] Bloques lógicos: 4 archivos .dat
+
+[TAG] Tag 6: RESIDENT_EVIL:4
+   [META] Metadata:
+      Tamaño: 64 bytes
+      Estado: COMMITED
+      Bloques físicos asignados: [2,6,1,1]
+      Mapeo lógico → físico:
+         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 1 → Bloque físico 6
+         Bloque lógico 2 → Bloque físico 1
+         Bloque lógico 3 → Bloque físico 1
+      Total de bloques: 4
+   [BLOCK] Bloques lógicos: 4 archivos .dat
+
+[TAG] Tag 7: RESIDENT_EVIL:5
+   [META] Metadata:
+      Tamaño: 64 bytes
+      Estado: COMMITED
+      Bloques físicos asignados: [2,7,1,1]
+      Mapeo lógico → físico:
+         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 1 → Bloque físico 7
+         Bloque lógico 2 → Bloque físico 1
+         Bloque lógico 3 → Bloque físico 1
+      Total de bloques: 4
+   [BLOCK] Bloques lógicos: 4 archivos .dat
+
+[TAG] Tag 8: RESIDENT_EVIL:6
+   [META] Metadata:
+      Tamaño: 64 bytes
+      Estado: COMMITED
+      Bloques físicos asignados: [2,8,1,1]
+      Mapeo lógico → físico:
+         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 1 → Bloque físico 8
+         Bloque lógico 2 → Bloque físico 1
+         Bloque lógico 3 → Bloque físico 1
+      Total de bloques: 4
+   [BLOCK] Bloques lógicos: 4 archivos .dat
+
+[TAG] Tag 9: RESIDENT_EVIL:7
+   [META] Metadata:
+      Tamaño: 64 bytes
+      Estado: COMMITED
+      Bloques físicos asignados: [2,9,1,1]
+      Mapeo lógico → físico:
+         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 1 → Bloque físico 9
+         Bloque lógico 2 → Bloque físico 1
+         Bloque lógico 3 → Bloque físico 1
+      Total de bloques: 4
+   [BLOCK] Bloques lógicos: 4 archivos .dat
+
+[TAG] Tag 10: RESIDENT_EVIL:8
+   [META] Metadata:
+      Tamaño: 64 bytes
+      Estado: COMMITED
+      Bloques físicos asignados: [2,10,1,1]
+      Mapeo lógico → físico:
+         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 1 → Bloque físico 10
+         Bloque lógico 2 → Bloque físico 1
+         Bloque lógico 3 → Bloque físico 1
+      Total de bloques: 4
+   [BLOCK] Bloques lógicos: 4 archivos .dat
+
+[TAG] Tag 11: RESIDENT_EVIL:9
+   [META] Metadata:
+      Tamaño: 64 bytes
+      Estado: COMMITED
+      Bloques físicos asignados: [2,11,1,1]
+      Mapeo lógico → físico:
+         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 1 → Bloque físico 11
+         Bloque lógico 2 → Bloque físico 1
+         Bloque lógico 3 → Bloque físico 1
+      Total de bloques: 4
+   [BLOCK] Bloques lógicos: 4 archivos .dat
+
+Total de tags: 11
+
+========================================
+4. BLOQUES FÍSICOS
+========================================
+
+[OK] Directorios de bloques lógicos encontrados
+
+[DIR] Bloques de: initial_file:BASE
+   Total de bloques: 1
+
+   [BLOCK] Bloque lógico: 000000 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+
+[DIR] Bloques de: RESIDENT_EVIL:7
+   Total de bloques: 4
+
+   [BLOCK] Bloque lógico: 000000 (16 bytes)
+      Hexadecimal:
+         00000000  5f 52 45 53 49 44 45 4e  54 5f 45 56 49 4c 3a 5f  |_RESIDENT_EVIL:_|
+         00000010
+      Texto:
+         "_RESIDENT_EVIL:_"
+
+   [BLOCK] Bloque lógico: 000001 (16 bytes)
+      Hexadecimal:
+         00000000  37 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |7000000000000000|
+         00000010
+      Texto:
+         "7000000000000000"
+
+   [BLOCK] Bloque lógico: 000002 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+   [BLOCK] Bloque lógico: 000003 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+
+[DIR] Bloques de: RESIDENT_EVIL:0
+   Total de bloques: 4
+
+   [BLOCK] Bloque lógico: 000000 (16 bytes)
+      Hexadecimal:
+         00000000  5f 52 45 53 49 44 45 4e  54 5f 45 56 49 4c 3a 5f  |_RESIDENT_EVIL:_|
+         00000010
+      Texto:
+         "_RESIDENT_EVIL:_"
+
+   [BLOCK] Bloque lógico: 000001 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+   [BLOCK] Bloque lógico: 000002 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+   [BLOCK] Bloque lógico: 000003 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+
+[DIR] Bloques de: RESIDENT_EVIL:9
+   Total de bloques: 4
+
+   [BLOCK] Bloque lógico: 000000 (16 bytes)
+      Hexadecimal:
+         00000000  5f 52 45 53 49 44 45 4e  54 5f 45 56 49 4c 3a 5f  |_RESIDENT_EVIL:_|
+         00000010
+      Texto:
+         "_RESIDENT_EVIL:_"
+
+   [BLOCK] Bloque lógico: 000001 (16 bytes)
+      Hexadecimal:
+         00000000  52 65 71 75 69 65 6d 30  30 30 30 30 30 30 30 30  |Requiem000000000|
+         00000010
+      Texto:
+         "Requiem000000000"
+
+   [BLOCK] Bloque lógico: 000002 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+   [BLOCK] Bloque lógico: 000003 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+
+[DIR] Bloques de: RESIDENT_EVIL:4
+   Total de bloques: 4
+
+   [BLOCK] Bloque lógico: 000000 (16 bytes)
+      Hexadecimal:
+         00000000  5f 52 45 53 49 44 45 4e  54 5f 45 56 49 4c 3a 5f  |_RESIDENT_EVIL:_|
+         00000010
+      Texto:
+         "_RESIDENT_EVIL:_"
+
+   [BLOCK] Bloque lógico: 000001 (16 bytes)
+      Hexadecimal:
+         00000000  34 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |4000000000000000|
+         00000010
+      Texto:
+         "4000000000000000"
+
+   [BLOCK] Bloque lógico: 000002 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+   [BLOCK] Bloque lógico: 000003 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+
+[DIR] Bloques de: RESIDENT_EVIL:6
+   Total de bloques: 4
+
+   [BLOCK] Bloque lógico: 000000 (16 bytes)
+      Hexadecimal:
+         00000000  5f 52 45 53 49 44 45 4e  54 5f 45 56 49 4c 3a 5f  |_RESIDENT_EVIL:_|
+         00000010
+      Texto:
+         "_RESIDENT_EVIL:_"
+
+   [BLOCK] Bloque lógico: 000001 (16 bytes)
+      Hexadecimal:
+         00000000  36 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |6000000000000000|
+         00000010
+      Texto:
+         "6000000000000000"
+
+   [BLOCK] Bloque lógico: 000002 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+   [BLOCK] Bloque lógico: 000003 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+
+[DIR] Bloques de: RESIDENT_EVIL:3
+   Total de bloques: 4
+
+   [BLOCK] Bloque lógico: 000000 (16 bytes)
+      Hexadecimal:
+         00000000  5f 52 45 53 49 44 45 4e  54 5f 45 56 49 4c 3a 5f  |_RESIDENT_EVIL:_|
+         00000010
+      Texto:
+         "_RESIDENT_EVIL:_"
+
+   [BLOCK] Bloque lógico: 000001 (16 bytes)
+      Hexadecimal:
+         00000000  33 5f 4e 65 6d 65 73 69  73 30 30 30 30 30 30 30  |3_Nemesis0000000|
+         00000010
+      Texto:
+         "3_Nemesis0000000"
+
+   [BLOCK] Bloque lógico: 000002 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+   [BLOCK] Bloque lógico: 000003 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+
+[DIR] Bloques de: RESIDENT_EVIL:8
+   Total de bloques: 4
+
+   [BLOCK] Bloque lógico: 000000 (16 bytes)
+      Hexadecimal:
+         00000000  5f 52 45 53 49 44 45 4e  54 5f 45 56 49 4c 3a 5f  |_RESIDENT_EVIL:_|
+         00000010
+      Texto:
+         "_RESIDENT_EVIL:_"
+
+   [BLOCK] Bloque lógico: 000001 (16 bytes)
+      Hexadecimal:
+         00000000  56 69 6c 6c 61 67 65 30  30 30 30 30 30 30 30 30  |Village000000000|
+         00000010
+      Texto:
+         "Village000000000"
+
+   [BLOCK] Bloque lógico: 000002 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+   [BLOCK] Bloque lógico: 000003 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+
+[DIR] Bloques de: RESIDENT_EVIL:1
+   Total de bloques: 4
+
+   [BLOCK] Bloque lógico: 000000 (16 bytes)
+      Hexadecimal:
+         00000000  5f 52 45 53 49 44 45 4e  54 5f 45 56 49 4c 3a 5f  |_RESIDENT_EVIL:_|
+         00000010
+      Texto:
+         "_RESIDENT_EVIL:_"
+
+   [BLOCK] Bloque lógico: 000001 (16 bytes)
+      Hexadecimal:
+         00000000  31 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |1000000000000000|
+         00000010
+      Texto:
+         "1000000000000000"
+
+   [BLOCK] Bloque lógico: 000002 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+   [BLOCK] Bloque lógico: 000003 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+
+[DIR] Bloques de: RESIDENT_EVIL:5
+   Total de bloques: 4
+
+   [BLOCK] Bloque lógico: 000000 (16 bytes)
+      Hexadecimal:
+         00000000  5f 52 45 53 49 44 45 4e  54 5f 45 56 49 4c 3a 5f  |_RESIDENT_EVIL:_|
+         00000010
+      Texto:
+         "_RESIDENT_EVIL:_"
+
+   [BLOCK] Bloque lógico: 000001 (16 bytes)
+      Hexadecimal:
+         00000000  35 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |5000000000000000|
+         00000010
+      Texto:
+         "5000000000000000"
+
+   [BLOCK] Bloque lógico: 000002 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+   [BLOCK] Bloque lógico: 000003 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+
+[DIR] Bloques de: RESIDENT_EVIL:2
+   Total de bloques: 4
+
+   [BLOCK] Bloque lógico: 000000 (16 bytes)
+      Hexadecimal:
+         00000000  5f 52 45 53 49 44 45 4e  54 5f 45 56 49 4c 3a 5f  |_RESIDENT_EVIL:_|
+         00000010
+      Texto:
+         "_RESIDENT_EVIL:_"
+
+   [BLOCK] Bloque lógico: 000001 (16 bytes)
+      Hexadecimal:
+         00000000  32 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |2000000000000000|
+         00000010
+      Texto:
+         "2000000000000000"
+
+   [BLOCK] Bloque lógico: 000002 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+   [BLOCK] Bloque lógico: 000003 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+
+
+========================================
+5. ANÁLISIS DE DEDUPLICACIÓN
+========================================
+
+[OK] Deduplicación detectada: 11 bloques con contenido idéntico
+   Hash MD5: 1db8a6959cf02e90b46ffb6b6eba7557
+      - files/RESIDENT_EVIL/7/logical_blocks/000000.dat
+      - files/RESIDENT_EVIL/0/logical_blocks/000000.dat
+      - files/RESIDENT_EVIL/9/logical_blocks/000000.dat
+      - files/RESIDENT_EVIL/4/logical_blocks/000000.dat
+      - files/RESIDENT_EVIL/6/logical_blocks/000000.dat
+      - files/RESIDENT_EVIL/3/logical_blocks/000000.dat
+      - files/RESIDENT_EVIL/8/logical_blocks/000000.dat
+      - files/RESIDENT_EVIL/1/logical_blocks/000000.dat
+      - files/RESIDENT_EVIL/5/logical_blocks/000000.dat
+      - files/RESIDENT_EVIL/2/logical_blocks/000000.dat
+      - physical_blocks/block0002.dat
+
+[OK] Deduplicación detectada: 24 bloques con contenido idéntico
+   Hash MD5: 1e4a1b03d1b6cd8a174a826f76e009f4
+      - files/initial_file/BASE/logical_blocks/000000.dat
+      - files/RESIDENT_EVIL/7/logical_blocks/000002.dat
+      - files/RESIDENT_EVIL/7/logical_blocks/000003.dat
+      - files/RESIDENT_EVIL/0/logical_blocks/000002.dat
+      - files/RESIDENT_EVIL/0/logical_blocks/000003.dat
+      - files/RESIDENT_EVIL/0/logical_blocks/000001.dat
+      - files/RESIDENT_EVIL/9/logical_blocks/000002.dat
+      - files/RESIDENT_EVIL/9/logical_blocks/000003.dat
+      - files/RESIDENT_EVIL/4/logical_blocks/000002.dat
+      - files/RESIDENT_EVIL/4/logical_blocks/000003.dat
+      - files/RESIDENT_EVIL/6/logical_blocks/000002.dat
+      - files/RESIDENT_EVIL/6/logical_blocks/000003.dat
+      - files/RESIDENT_EVIL/3/logical_blocks/000002.dat
+      - files/RESIDENT_EVIL/3/logical_blocks/000003.dat
+      - files/RESIDENT_EVIL/8/logical_blocks/000002.dat
+      - files/RESIDENT_EVIL/8/logical_blocks/000003.dat
+      - files/RESIDENT_EVIL/1/logical_blocks/000002.dat
+      - files/RESIDENT_EVIL/1/logical_blocks/000003.dat
+      - files/RESIDENT_EVIL/5/logical_blocks/000002.dat
+      - files/RESIDENT_EVIL/5/logical_blocks/000003.dat
+      - files/RESIDENT_EVIL/2/logical_blocks/000002.dat
+      - files/RESIDENT_EVIL/2/logical_blocks/000003.dat
+      - physical_blocks/block0001.dat
+      - physical_blocks/block0000.dat
+
+[OK] Deduplicación detectada: 2 bloques con contenido idéntico
+   Hash MD5: 2003f716ac9b9f0fdc758e507ee23eae
+      - files/RESIDENT_EVIL/5/logical_blocks/000001.dat
+      - physical_blocks/block0007.dat
+
+[OK] Deduplicación detectada: 2 bloques con contenido idéntico
+   Hash MD5: 2dd2f009512195397cce56c98e7b039f
+      - files/RESIDENT_EVIL/8/logical_blocks/000001.dat
+      - physical_blocks/block0010.dat
+
+[OK] Deduplicación detectada: 2 bloques con contenido idéntico
+   Hash MD5: 5f616421d60e9a3684aec87e23967915
+      - files/RESIDENT_EVIL/9/logical_blocks/000001.dat
+      - physical_blocks/block0011.dat
+
+[OK] Deduplicación detectada: 2 bloques con contenido idéntico
+   Hash MD5: 82b434f7627974a5895543309a94e70f
+      - files/RESIDENT_EVIL/4/logical_blocks/000001.dat
+      - physical_blocks/block0006.dat
+
+[OK] Deduplicación detectada: 2 bloques con contenido idéntico
+   Hash MD5: 961e7751560295d8668cda8eb38cdaa6
+      - files/RESIDENT_EVIL/3/logical_blocks/000001.dat
+      - physical_blocks/block0005.dat
+
+[OK] Deduplicación detectada: 2 bloques con contenido idéntico
+   Hash MD5: aa7372eaa327ee4372711da7f26f73c5
+      - files/RESIDENT_EVIL/1/logical_blocks/000001.dat
+      - physical_blocks/block0003.dat
+
+[OK] Deduplicación detectada: 2 bloques con contenido idéntico
+   Hash MD5: b6b35cf92fbd1eee3eafe712947b6093
+      - files/RESIDENT_EVIL/2/logical_blocks/000001.dat
+      - physical_blocks/block0004.dat
+
+[OK] Deduplicación detectada: 2 bloques con contenido idéntico
+   Hash MD5: bd535041d4d498db5938b86d3b2c9f26
+      - files/RESIDENT_EVIL/6/logical_blocks/000001.dat
+      - physical_blocks/block0008.dat
+
+[OK] Deduplicación detectada: 2 bloques con contenido idéntico
+   Hash MD5: df2e2c1bf3a2c7f18be7eec6c28718a5
+      - files/RESIDENT_EVIL/7/logical_blocks/000001.dat
+      - physical_blocks/block0009.dat
+
+Estadísticas de deduplicación:
+   Total de bloques: 53
+   Bloques únicos: 11
+   Bloques deduplicados: 42
+   Ratio de deduplicación: 79%
+
+========================================
+6. ESTADÍSTICAS GENERALES
+========================================
+Uso de espacio en disco:
+212K	/home/utnso/storage
+
+Distribución de archivos por tipo:
+   Total de archivos: 67
+   Total de directorios: 27
+
+Archivos más grandes:
+   /home/utnso/storage/bitmap.bin (512)
+   /home/utnso/storage/blocks_hash_index.config (473)
+   /home/utnso/storage/files/RESIDENT_EVIL/9/metadata.config (45)
+   /home/utnso/storage/files/RESIDENT_EVIL/8/metadata.config (45)
+   /home/utnso/storage/files/RESIDENT_EVIL/7/metadata.config (44)
+
+Uso del filesystem: 112277 / 65536 bytes (171%)
+   [█████████████████████████████████████████████████████████████████████████████████████] 171%
+
+========================================
+7. ESTRUCTURA EN ÁRBOL
+========================================
+/home/utnso/storage
+├── bitmap.bin
+├── blocks_hash_index.config
+├── files
+│   ├── initial_file
+│   │   └── BASE
+│   └── RESIDENT_EVIL
+│       ├── 0
+│       ├── 1
+│       ├── 2
+│       ├── 3
+│       ├── 4
+│       ├── 5
+│       ├── 6
+│       ├── 7
+│       ├── 8
+│       └── 9
+├── physical_blocks
+│   ├── block0000.dat
+│   ├── block0001.dat
+│   ├── block0002.dat
+│   ├── block0003.dat
+│   ├── block0004.dat
+│   ├── block0005.dat
+│   ├── block0006.dat
+│   ├── block0007.dat
+│   ├── block0008.dat
+│   ├── block0009.dat
+│   ├── block0010.dat
+│   └── block0011.dat
+└── superblock.config
+
+15 directories, 15 files
+
+========================================
+8. VALIDACIÓN DE INTEGRIDAD
+========================================
+   [OK] Todos los tags tienen metadata
+
+   [OK] Permisos de lectura/escritura correctos
+
+[OK] Integridad validada correctamente
+
+========================================
+ANÁLISIS COMPLETADO
+========================================
+
+Para guardar este análisis en un archivo:
+  ./analyze_filesystem.sh --full > filesystem_report.txt
+
+Otras opciones útiles:
+  ./analyze_filesystem.sh --help        # Ver ayuda
+  ./analyze_filesystem.sh --tags        # Solo analizar tags
+  ./analyze_filesystem.sh --blocks      # Solo analizar bloques
+

@@ -1,0 +1,196 @@
+========================================
+ANÁLISIS DEL FILESYSTEM - TP 2025 2C
+========================================
+Punto de montaje: /home/utnso/storage
+
+
+
+========================================
+1. CONFIGURACIÓN DEL SUPERBLOCK
+========================================
+[OK] Archivo superblock.config encontrado
+
+FS_SIZE=65536
+BLOCK_SIZE=16
+
+Tamaño del filesystem: 65536 bytes
+Tamaño de bloque: 16 bytes
+Total de bloques disponibles: 4096 bloques
+
+========================================
+2. ARCHIVOS BASE
+========================================
+[FILE] Archivo 1: initial_file
+   Tags asociados: 1
+   Tags:
+      - BASE
+
+[FILE] Archivo 2: RESIDENT_EVIL
+   Tags asociados: 1
+   Tags:
+      - 0
+
+Total de archivos base: 2
+
+========================================
+3. TAGS Y METADATA
+========================================
+[TAG] Tag 1: initial_file:BASE
+   [META] Metadata:
+      Tamaño: 16 bytes
+      Estado: COMMITED
+      Bloques físicos asignados: [0]
+      Mapeo lógico → físico:
+         Bloque lógico 0 → Bloque físico 0
+      Total de bloques: 1
+   [BLOCK] Bloques lógicos: 1 archivos .dat
+
+[TAG] Tag 2: RESIDENT_EVIL:0
+   [META] Metadata:
+      Tamaño: 64 bytes
+      Estado: COMMITED
+      Bloques físicos asignados: [2,1,1,1]
+      Mapeo lógico → físico:
+         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 1 → Bloque físico 1
+         Bloque lógico 2 → Bloque físico 1
+         Bloque lógico 3 → Bloque físico 1
+      Total de bloques: 4
+   [BLOCK] Bloques lógicos: 4 archivos .dat
+
+Total de tags: 2
+
+========================================
+4. BLOQUES FÍSICOS
+========================================
+
+[OK] Directorios de bloques lógicos encontrados
+
+[DIR] Bloques de: initial_file:BASE
+   Total de bloques: 1
+
+   [BLOCK] Bloque lógico: 000000 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+
+[DIR] Bloques de: RESIDENT_EVIL:0
+   Total de bloques: 4
+
+   [BLOCK] Bloque lógico: 000000 (16 bytes)
+      Hexadecimal:
+         00000000  5f 52 45 53 49 44 45 4e  54 5f 45 56 49 4c 3a 5f  |_RESIDENT_EVIL:_|
+         00000010
+      Texto:
+         "_RESIDENT_EVIL:_"
+
+   [BLOCK] Bloque lógico: 000001 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+   [BLOCK] Bloque lógico: 000002 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+   [BLOCK] Bloque lógico: 000003 (16 bytes)
+      Hexadecimal:
+         00000000  30 30 30 30 30 30 30 30  30 30 30 30 30 30 30 30  |0000000000000000|
+         00000010
+      Texto:
+         "0000000000000000"
+
+
+
+========================================
+5. ANÁLISIS DE DEDUPLICACIÓN
+========================================
+
+[OK] Deduplicación detectada: 2 bloques con contenido idéntico
+   Hash MD5: 1db8a6959cf02e90b46ffb6b6eba7557
+      - files/RESIDENT_EVIL/0/logical_blocks/000000.dat
+      - physical_blocks/block0002.dat
+
+[OK] Deduplicación detectada: 6 bloques con contenido idéntico
+   Hash MD5: 1e4a1b03d1b6cd8a174a826f76e009f4
+      - files/initial_file/BASE/logical_blocks/000000.dat
+      - files/RESIDENT_EVIL/0/logical_blocks/000002.dat
+      - files/RESIDENT_EVIL/0/logical_blocks/000003.dat
+      - files/RESIDENT_EVIL/0/logical_blocks/000001.dat
+      - physical_blocks/block0001.dat
+      - physical_blocks/block0000.dat
+
+Estadísticas de deduplicación:
+   Total de bloques: 8
+   Bloques únicos: 2
+   Bloques deduplicados: 6
+   Ratio de deduplicación: 75%
+
+========================================
+6. ESTADÍSTICAS GENERALES
+========================================
+Uso de espacio en disco:
+68K	/home/utnso/storage
+
+Distribución de archivos por tipo:
+   Total de archivos: 13
+   Total de directorios: 9
+
+Archivos más grandes:
+   /home/utnso/storage/bitmap.bin (512)
+   /home/utnso/storage/blocks_hash_index.config (86)
+   /home/utnso/storage/files/RESIDENT_EVIL/0/metadata.config (44)
+   /home/utnso/storage/files/initial_file/BASE/metadata.config (38)
+   /home/utnso/storage/superblock.config (28)
+
+Uso del filesystem: 37620 / 65536 bytes (57%)
+   [████████████████████████████░░░░░░░░░░░░░░░░░░░░░░░] 57%
+
+========================================
+7. ESTRUCTURA EN ÁRBOL
+========================================
+/home/utnso/storage
+├── bitmap.bin
+├── blocks_hash_index.config
+├── files
+│   ├── initial_file
+│   │   └── BASE
+│   └── RESIDENT_EVIL
+│       └── 0
+├── physical_blocks
+│   ├── block0000.dat
+│   ├── block0001.dat
+│   └── block0002.dat
+└── superblock.config
+
+6 directories, 6 files
+
+========================================
+8. VALIDACIÓN DE INTEGRIDAD
+========================================
+   [OK] Todos los tags tienen metadata
+
+   [OK] Permisos de lectura/escritura correctos
+
+[OK] Integridad validada correctamente
+
+========================================
+ANÁLISIS COMPLETADO
+========================================
+
+Para guardar este análisis en un archivo:
+  ./analyze_filesystem.sh --full > filesystem_report.txt
+
+Otras opciones útiles:
+  ./analyze_filesystem.sh --help        # Ver ayuda
+  ./analyze_filesystem.sh --tags        # Solo analizar tags
+  ./analyze_filesystem.sh --blocks      # Solo analizar bloques
+
