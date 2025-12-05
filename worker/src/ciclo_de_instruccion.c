@@ -1144,14 +1144,24 @@ bool notificar_escritura_storage(char* archivo, char* tag, int numero_bloque, in
         return false;
     }
 
-    // Traducir el número de bloque a dirección y leer la página completa
-    int direccion_logica = numero_bloque * storage_block_size;
-    direccion_fisica_t* dir_fisica = traducir_direccion(fileTag, direccion_logica);
-    if (!dir_fisica || dir_fisica->nro_frame == -1) {
-        log_error(logger, "[NOTIFICAR WRITE] Error al traducir dirección para bloque %d - Acceso fuera de rango", numero_bloque);
-        if (dir_fisica) free(dir_fisica);
+    // Acceder directamente a la tabla de páginas (SIN llamar traducir_direccion para evitar doble log)
+    if (numero_bloque >= fileTag->tamanio / storage_block_size) {
+        log_error(logger, "[NOTIFICAR WRITE] Número de bloque %d fuera de rango para %s:%s",
+                  numero_bloque, archivo, tag);
         return false;
     }
+
+    usleep(worker_config->retardo_memoria); 
+    tabla_pagina_t* entrada = &fileTag->tabla_de_paginas[numero_bloque];
+
+    // Verificar que la página esté en memoria (ya debería estarlo después del WRITE)
+    if (!entrada->bit_de_Presencia) {
+        log_error(logger, "[NOTIFICAR WRITE] Error: Página %d no está en memoria para %s:%s",
+                  numero_bloque, archivo, tag);
+        return false;
+    }
+
+    int frame = entrada->frame;
 
     // Leer la página completa desde la memoria del Worker
     extern void* espacio_usuario;
@@ -1160,12 +1170,9 @@ bool notificar_escritura_storage(char* archivo, char* tag, int numero_bloque, in
     char* datos_pagina = malloc(storage_block_size);
 
     pthread_mutex_lock(&mutex_espacio_usuario);
-    void* direccion_frame = espacio_usuario + dir_fisica->nro_frame * storage_block_size;
+    void* direccion_frame = espacio_usuario + frame * storage_block_size;
     memcpy(datos_pagina, direccion_frame, storage_block_size);
     pthread_mutex_unlock(&mutex_espacio_usuario);
-
-    // Liberar dirección física
-    free(dir_fisica);
 
     // Crear estructura y serializar
     t_storage_write write_op;

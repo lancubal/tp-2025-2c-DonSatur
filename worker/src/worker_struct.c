@@ -376,15 +376,16 @@ marco_fisico_control_t* elegir_victima_clock_m() {
     int vueltas_completas = 0;
     int posicion_inicial = puntero_clock;
 
-    while (vueltas_completas < 2) { // Máximo 2 vueltas completas
+    // PASO 1: Primera vuelta buscando (R=0, M=0) SIN modificar bits
+    while (vueltas_completas == 0) {
         marco_fisico_control_t* marco_control = list_get(lista_marcos_fisicos_control, puntero_clock);
 
         if (marco_control->entrada_asociada != NULL) {
             tabla_pagina_t* entrada = marco_control->entrada_asociada;
 
-            // Caso 1: R=0, M=0 (mejor candidato)
+            // Buscar R=0, M=0 (sin modificar bits en primera vuelta)
             if (!entrada->bit_de_Uso && !entrada->bit_de_Modificacion) {
-                log_debug(logger, "[CLOCK-M] Víctima elegida: marco %d (R=0, M=0)", puntero_clock);
+                log_debug(logger, "[CLOCK-M] Víctima elegida: marco %d (R=0, M=0) - Primera vuelta", puntero_clock);
 
                 // MOSTRAR ESTADO DESPUÉS DE EJECUTAR CLOCK-M
                 log_debug(logger, "=== ESTADO DE PÁGINAS DESPUÉS DE CLOCK-M ===");
@@ -416,14 +417,32 @@ marco_fisico_control_t* elegir_victima_clock_m() {
                 pthread_mutex_unlock(&mutex_marcos_control);
                 return marco_control;
             }
+        }
 
-            // Caso 2: R=0, M=1 (candidato si no encontramos R=0,M=0)
-            if (!entrada->bit_de_Uso && entrada->bit_de_Modificacion && vueltas_completas > 0) {
-                log_debug(logger, "[CLOCK-M] Víctima elegida: marco %d (R=0, M=1)", puntero_clock);
+        // Avanzar puntero SIN modificar bits
+        puntero_clock = (puntero_clock + 1) % cantidad_frames;
+
+        // Verificar si completamos primera vuelta
+        if (puntero_clock == posicion_inicial) {
+            vueltas_completas = 1;
+            log_debug(logger, "[CLOCK-M] Primera vuelta completa, iniciando Paso 2: buscar R=0,M=1 reseteando bits R");
+        }
+    }
+
+    // PASO 2: Segunda vuelta buscando (R=0, M=1) MIENTRAS resetea bits R
+    while (vueltas_completas == 1) {
+        marco_fisico_control_t* marco_control = list_get(lista_marcos_fisicos_control, puntero_clock);
+
+        if (marco_control->entrada_asociada != NULL) {
+            tabla_pagina_t* entrada = marco_control->entrada_asociada;
+
+            // Buscar R=0, M=1 (ya existente antes de resetear)
+            if (!entrada->bit_de_Uso && entrada->bit_de_Modificacion) {
+                log_debug(logger, "[CLOCK-M] Víctima elegida: marco %d (R=0, M=1) - Segunda vuelta", puntero_clock);
 
                 // MOSTRAR ESTADO DESPUÉS DE EJECUTAR CLOCK-M
                 log_debug(logger, "=== ESTADO DE PÁGINAS DESPUÉS DE CLOCK-M ===");
-                log_debug(logger, "Víctima seleccionada: Marco %d (R=0, M=1) - Segunda vuelta", puntero_clock);
+                log_debug(logger, "Víctima seleccionada: Marco %d (R=0, M=1)", puntero_clock);
                 int nuevo_puntero = (puntero_clock + 1) % cantidad_frames;
                 for (int i = 0; i < cantidad_frames; i++) {
                     marco_fisico_control_t* m = list_get(lista_marcos_fisicos_control, i);
@@ -452,22 +471,72 @@ marco_fisico_control_t* elegir_victima_clock_m() {
                 return marco_control;
             }
 
-            // Si R=1, ponerlo en 0 y continuar
+            // Resetear bit R si está en 1
             if (entrada->bit_de_Uso) {
                 entrada->bit_de_Uso = false;
-                log_debug(logger, "[CLOCK-M] Reseteando bit de uso del marco %d", puntero_clock);
+                log_debug(logger, "[CLOCK-M] Reseteando bit de uso del marco %d (Paso 2)", puntero_clock);
             }
         }
 
         // Avanzar puntero
         puntero_clock = (puntero_clock + 1) % cantidad_frames;
 
-        // Verificar si completamos una vuelta
+        // Verificar si completamos segunda vuelta
         if (puntero_clock == posicion_inicial) {
-            vueltas_completas++;
-            if (vueltas_completas == 1) {
-                log_debug(logger, "[CLOCK-M] Primera vuelta completa, buscando R=0,M=1");
+            vueltas_completas = 2;
+            log_debug(logger, "[CLOCK-M] Segunda vuelta completa, volviendo al Paso 1");
+        }
+    }
+
+    // PASO 3: Volver al Paso 1 - Buscar (R=0, M=0) nuevamente (ahora todos tienen R=0)
+    while (vueltas_completas == 2) {
+        marco_fisico_control_t* marco_control = list_get(lista_marcos_fisicos_control, puntero_clock);
+
+        if (marco_control->entrada_asociada != NULL) {
+            tabla_pagina_t* entrada = marco_control->entrada_asociada;
+
+            // Buscar R=0, M=0 (debe encontrar porque reseteamos todos los R)
+            if (!entrada->bit_de_Uso && !entrada->bit_de_Modificacion) {
+                log_debug(logger, "[CLOCK-M] Víctima elegida: marco %d (R=0, M=0) - Tercera vuelta", puntero_clock);
+
+                // MOSTRAR ESTADO DESPUÉS DE EJECUTAR CLOCK-M
+                log_debug(logger, "=== ESTADO DE PÁGINAS DESPUÉS DE CLOCK-M ===");
+                log_debug(logger, "Víctima seleccionada: Marco %d (R=0, M=0)", puntero_clock);
+                int nuevo_puntero = (puntero_clock + 1) % cantidad_frames;
+                for (int i = 0; i < cantidad_frames; i++) {
+                    marco_fisico_control_t* m = list_get(lista_marcos_fisicos_control, i);
+                    if (m->entrada_asociada != NULL) {
+                        tabla_pagina_t* e = m->entrada_asociada;
+                        log_info(logger, "Marco %d: %s:%s/Pág:%d | U=%d M=%d | %s%s",
+                                 i,
+                                 m->file ? m->file : "NULL",
+                                 m->tag ? m->tag : "NULL",
+                                 e->numero_de_pagina_virtual,
+                                 e->bit_de_Uso ? 1 : 0,
+                                 e->bit_de_Modificacion ? 1 : 0,
+                                 (i == puntero_clock) ? "<-- VÍCTIMA " : "",
+                                 (i == nuevo_puntero) ? "<-- NUEVO PUNTERO" : "");
+                    } else {
+                        log_debug(logger, "Marco %d: LIBRE | %s%s",
+                                 i,
+                                 (i == puntero_clock) ? "<-- VÍCTIMA " : "",
+                                 (i == nuevo_puntero) ? "<-- NUEVO PUNTERO" : "");
+                    }
+                }
+                log_debug(logger, "============================================");
+
+                puntero_clock = (puntero_clock + 1) % cantidad_frames;
+                pthread_mutex_unlock(&mutex_marcos_control);
+                return marco_control;
             }
+        }
+
+        // Avanzar puntero
+        puntero_clock = (puntero_clock + 1) % cantidad_frames;
+
+        // Verificar si completamos tercera vuelta (no debería pasar)
+        if (puntero_clock == posicion_inicial) {
+            vueltas_completas = 3;
         }
     }
 
