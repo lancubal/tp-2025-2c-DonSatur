@@ -23,7 +23,7 @@ typedef struct {
     bool bit_de_Presencia;          // 1 si esta en memoria
     bool bit_de_Modificacion;       // 1 si fue escrita/modificada
     bool bit_de_Uso;                // 1 si fue recientemente accedida
-    time_t ultima_referencia;       // tiempo LRU
+    uint64_t ultima_referencia;     // contador de accesos para LRU (mayor = más reciente)
     int numero_de_pagina_virtual;
 } tabla_pagina_t;
 

@@ -18,6 +18,10 @@ int get_current_query_id() {
 // Variables globales del módulo
 void* espacio_usuario = NULL;
 t_list* filesTags_memoria = NULL;
+
+// Contador global para LRU (incrementa en cada acceso a memoria)
+static uint64_t contador_accesos_lru = 0;
+static pthread_mutex_t mutex_contador_lru = PTHREAD_MUTEX_INITIALIZER;
 t_list* lista_marcos_fisicos_control = NULL;
 t_bitarray* bitmap_frames;
 size_t cantidad_frames = 0;
@@ -307,9 +311,11 @@ direccion_fisica_t* traducir_direccion(filesTag_memoria_t* fileTag, int direccio
                 query_id, fileTag->file, fileTag->tag, nro_pagina_virtual);
     }
 
-    // Actualizar Bit de Uso y el timestamp para LRU/CLOCK-M
+    // Actualizar Bit de Uso y el contador LRU para CLOCK-M/LRU
     entrada->bit_de_Uso = true;
-    entrada->ultima_referencia = time(NULL);
+    pthread_mutex_lock(&mutex_contador_lru);
+    entrada->ultima_referencia = ++contador_accesos_lru;
+    pthread_mutex_unlock(&mutex_contador_lru);
 
     return resultado;
 }
@@ -318,7 +324,19 @@ marco_fisico_control_t* elegir_victima_lru() {
     pthread_mutex_lock(&mutex_marcos_control);
 
     marco_fisico_control_t* victima_candidata = NULL;
-    time_t tiempo_mas_antiguo = LONG_MAX; // Inicializamos en el valor mas grande
+    uint64_t contador_mas_antiguo = UINT64_MAX; // Inicializamos en el valor mas grande
+
+    // LOG DEBUG: Mostrar contadores antes de elegir víctima
+    log_debug(logger, "[LRU] === Analizando contadores para elegir víctima ===");
+    for (int i = 0; i < cantidad_frames; i++) {
+        marco_fisico_control_t* marco = list_get(lista_marcos_fisicos_control, i);
+        if (marco->entrada_asociada != NULL) {
+            log_debug(logger, "[LRU] Marco %d: %s:%s/Pág:%d | contador=%lu",
+                     i, marco->file, marco->tag,
+                     marco->entrada_asociada->numero_de_pagina_virtual,
+                     (unsigned long)marco->entrada_asociada->ultima_referencia);
+        }
+    }
 
     // Iteramos sobre todos los marcos físicos (índices 0 a cantidad_frames - 1)
     for (int i = 0; i < cantidad_frames; i++) {
@@ -329,12 +347,19 @@ marco_fisico_control_t* elegir_victima_lru() {
         if (marco_control->entrada_asociada != NULL) {
             tabla_pagina_t* entrada = marco_control->entrada_asociada;
 
-            // Comparamos el tiempo de última referencia
-            if (entrada->ultima_referencia < tiempo_mas_antiguo) { // siempre la primera va a ser mas chica
-                tiempo_mas_antiguo = entrada->ultima_referencia;
+            // Comparamos el contador de última referencia (menor = más antiguo)
+            if (entrada->ultima_referencia < contador_mas_antiguo) {
+                contador_mas_antiguo = entrada->ultima_referencia;
                 victima_candidata = marco_control;
             }
         }
+    }
+
+    if (victima_candidata) {
+        log_debug(logger, "[LRU] Víctima seleccionada: %s:%s/Pág:%d (contador=%lu)",
+                 victima_candidata->file, victima_candidata->tag,
+                 victima_candidata->entrada_asociada->numero_de_pagina_virtual,
+                 (unsigned long)victima_candidata->entrada_asociada->ultima_referencia);
     }
 
     pthread_mutex_unlock(&mutex_marcos_control);
@@ -346,7 +371,6 @@ marco_fisico_control_t* elegir_victima_lru() {
 marco_fisico_control_t* elegir_victima_clock_m() {
     pthread_mutex_lock(&mutex_marcos_control);
 
-    // TODO: REVISAR
     if (cantidad_frames == 0) {
         pthread_mutex_unlock(&mutex_marcos_control);
         return NULL;
@@ -749,7 +773,9 @@ int manejar_page_fault(filesTag_memoria_t* fileTag, tabla_pagina_t* entrada_fall
     entrada_fallida->bit_de_Presencia = true;
     entrada_fallida->bit_de_Uso = true;                   // Se acaba de usar
     entrada_fallida->bit_de_Modificacion = false;         // Se carga limpia
-    entrada_fallida->ultima_referencia = time(NULL);    // Actualizar timestamp LRU
+    pthread_mutex_lock(&mutex_contador_lru);
+    entrada_fallida->ultima_referencia = ++contador_accesos_lru;    // Actualizar contador LRU
+    pthread_mutex_unlock(&mutex_contador_lru);
 
     // LOG OBLIGATORIO: Asignar Marco (cuando fue por reemplazo, se logea después de cargar)
     if (query_id >= 0 && contar_frames_libres() == 0) {
