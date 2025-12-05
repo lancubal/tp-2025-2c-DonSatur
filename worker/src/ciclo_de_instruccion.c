@@ -1151,7 +1151,6 @@ bool notificar_escritura_storage(char* archivo, char* tag, int numero_bloque, in
         return false;
     }
 
-    usleep(worker_config->retardo_memoria);
     tabla_pagina_t* entrada = &fileTag->tabla_de_paginas[numero_bloque];
 
     // Verificar que la página esté en memoria (ya debería estarlo después del WRITE)

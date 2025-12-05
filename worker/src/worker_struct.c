@@ -261,6 +261,8 @@ direccion_fisica_t* traducir_direccion(filesTag_memoria_t* fileTag, int direccio
               direccion_logica, fileTag->file, fileTag->tag);
     direccion_fisica_t* resultado = malloc(sizeof(direccion_fisica_t));
 
+    if (worker_config) usleep(worker_config->retardo_memoria * 1000);
+
     // 1. Calcular Número de Página Virtual (Vp) y Desplazamiento
     int nro_pagina_virtual = direccion_logica / storage_block_size;
     int desplazamiento = direccion_logica % storage_block_size;
