@@ -68,12 +68,12 @@ Total de archivos base: 2
    [META] Metadata:
       Tamaño: 64 bytes
       Estado: COMMITED
-      Bloques físicos asignados: [2,1,1,1]
+      Bloques físicos asignados: [1,0,0,0]
       Mapeo lógico → físico:
-         Bloque lógico 0 → Bloque físico 2
-         Bloque lógico 1 → Bloque físico 1
-         Bloque lógico 2 → Bloque físico 1
-         Bloque lógico 3 → Bloque físico 1
+         Bloque lógico 0 → Bloque físico 1
+         Bloque lógico 1 → Bloque físico 0
+         Bloque lógico 2 → Bloque físico 0
+         Bloque lógico 3 → Bloque físico 0
       Total de bloques: 4
    [BLOCK] Bloques lógicos: 4 archivos .dat
 
@@ -81,12 +81,12 @@ Total de archivos base: 2
    [META] Metadata:
       Tamaño: 64 bytes
       Estado: COMMITED
-      Bloques físicos asignados: [2,3,1,1]
+      Bloques físicos asignados: [1,3,0,0]
       Mapeo lógico → físico:
-         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 0 → Bloque físico 1
          Bloque lógico 1 → Bloque físico 3
-         Bloque lógico 2 → Bloque físico 1
-         Bloque lógico 3 → Bloque físico 1
+         Bloque lógico 2 → Bloque físico 0
+         Bloque lógico 3 → Bloque físico 0
       Total de bloques: 4
    [BLOCK] Bloques lógicos: 4 archivos .dat
 
@@ -94,12 +94,12 @@ Total de archivos base: 2
    [META] Metadata:
       Tamaño: 64 bytes
       Estado: COMMITED
-      Bloques físicos asignados: [2,17,1,1]
+      Bloques físicos asignados: [1,17,0,0]
       Mapeo lógico → físico:
-         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 0 → Bloque físico 1
          Bloque lógico 1 → Bloque físico 17
-         Bloque lógico 2 → Bloque físico 1
-         Bloque lógico 3 → Bloque físico 1
+         Bloque lógico 2 → Bloque físico 0
+         Bloque lógico 3 → Bloque físico 0
       Total de bloques: 4
    [BLOCK] Bloques lógicos: 4 archivos .dat
 
@@ -107,12 +107,12 @@ Total de archivos base: 2
    [META] Metadata:
       Tamaño: 64 bytes
       Estado: COMMITED
-      Bloques físicos asignados: [2,4,1,1]
+      Bloques físicos asignados: [1,4,0,0]
       Mapeo lógico → físico:
-         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 0 → Bloque físico 1
          Bloque lógico 1 → Bloque físico 4
-         Bloque lógico 2 → Bloque físico 1
-         Bloque lógico 3 → Bloque físico 1
+         Bloque lógico 2 → Bloque físico 0
+         Bloque lógico 3 → Bloque físico 0
       Total de bloques: 4
    [BLOCK] Bloques lógicos: 4 archivos .dat
 
@@ -120,12 +120,12 @@ Total de archivos base: 2
    [META] Metadata:
       Tamaño: 64 bytes
       Estado: COMMITED
-      Bloques físicos asignados: [2,18,1,1]
+      Bloques físicos asignados: [1,18,0,0]
       Mapeo lógico → físico:
-         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 0 → Bloque físico 1
          Bloque lógico 1 → Bloque físico 18
-         Bloque lógico 2 → Bloque físico 1
-         Bloque lógico 3 → Bloque físico 1
+         Bloque lógico 2 → Bloque físico 0
+         Bloque lógico 3 → Bloque físico 0
       Total de bloques: 4
    [BLOCK] Bloques lógicos: 4 archivos .dat
 
@@ -133,12 +133,12 @@ Total de archivos base: 2
    [META] Metadata:
       Tamaño: 64 bytes
       Estado: COMMITED
-      Bloques físicos asignados: [2,5,1,1]
+      Bloques físicos asignados: [1,5,0,0]
       Mapeo lógico → físico:
-         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 0 → Bloque físico 1
          Bloque lógico 1 → Bloque físico 5
-         Bloque lógico 2 → Bloque físico 1
-         Bloque lógico 3 → Bloque físico 1
+         Bloque lógico 2 → Bloque físico 0
+         Bloque lógico 3 → Bloque físico 0
       Total de bloques: 4
    [BLOCK] Bloques lógicos: 4 archivos .dat
 
@@ -146,12 +146,12 @@ Total de archivos base: 2
    [META] Metadata:
       Tamaño: 64 bytes
       Estado: COMMITED
-      Bloques físicos asignados: [2,19,1,1]
+      Bloques físicos asignados: [1,19,0,0]
       Mapeo lógico → físico:
-         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 0 → Bloque físico 1
          Bloque lógico 1 → Bloque físico 19
-         Bloque lógico 2 → Bloque físico 1
-         Bloque lógico 3 → Bloque físico 1
+         Bloque lógico 2 → Bloque físico 0
+         Bloque lógico 3 → Bloque físico 0
       Total de bloques: 4
    [BLOCK] Bloques lógicos: 4 archivos .dat
 
@@ -159,12 +159,12 @@ Total de archivos base: 2
    [META] Metadata:
       Tamaño: 64 bytes
       Estado: COMMITED
-      Bloques físicos asignados: [2,6,1,1]
+      Bloques físicos asignados: [1,6,0,0]
       Mapeo lógico → físico:
-         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 0 → Bloque físico 1
          Bloque lógico 1 → Bloque físico 6
-         Bloque lógico 2 → Bloque físico 1
-         Bloque lógico 3 → Bloque físico 1
+         Bloque lógico 2 → Bloque físico 0
+         Bloque lógico 3 → Bloque físico 0
       Total de bloques: 4
    [BLOCK] Bloques lógicos: 4 archivos .dat
 
@@ -172,12 +172,12 @@ Total de archivos base: 2
    [META] Metadata:
       Tamaño: 64 bytes
       Estado: COMMITED
-      Bloques físicos asignados: [2,20,1,1]
+      Bloques físicos asignados: [1,20,0,0]
       Mapeo lógico → físico:
-         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 0 → Bloque físico 1
          Bloque lógico 1 → Bloque físico 20
-         Bloque lógico 2 → Bloque físico 1
-         Bloque lógico 3 → Bloque físico 1
+         Bloque lógico 2 → Bloque físico 0
+         Bloque lógico 3 → Bloque físico 0
       Total de bloques: 4
    [BLOCK] Bloques lógicos: 4 archivos .dat
 
@@ -185,12 +185,12 @@ Total de archivos base: 2
    [META] Metadata:
       Tamaño: 64 bytes
       Estado: COMMITED
-      Bloques físicos asignados: [2,7,1,1]
+      Bloques físicos asignados: [1,7,0,0]
       Mapeo lógico → físico:
-         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 0 → Bloque físico 1
          Bloque lógico 1 → Bloque físico 7
-         Bloque lógico 2 → Bloque físico 1
-         Bloque lógico 3 → Bloque físico 1
+         Bloque lógico 2 → Bloque físico 0
+         Bloque lógico 3 → Bloque físico 0
       Total de bloques: 4
    [BLOCK] Bloques lógicos: 4 archivos .dat
 
@@ -198,12 +198,12 @@ Total de archivos base: 2
    [META] Metadata:
       Tamaño: 64 bytes
       Estado: COMMITED
-      Bloques físicos asignados: [2,8,1,1]
+      Bloques físicos asignados: [1,8,0,0]
       Mapeo lógico → físico:
-         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 0 → Bloque físico 1
          Bloque lógico 1 → Bloque físico 8
-         Bloque lógico 2 → Bloque físico 1
-         Bloque lógico 3 → Bloque físico 1
+         Bloque lógico 2 → Bloque físico 0
+         Bloque lógico 3 → Bloque físico 0
       Total de bloques: 4
    [BLOCK] Bloques lógicos: 4 archivos .dat
 
@@ -211,12 +211,12 @@ Total de archivos base: 2
    [META] Metadata:
       Tamaño: 64 bytes
       Estado: COMMITED
-      Bloques físicos asignados: [2,9,1,1]
+      Bloques físicos asignados: [1,9,0,0]
       Mapeo lógico → físico:
-         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 0 → Bloque físico 1
          Bloque lógico 1 → Bloque físico 9
-         Bloque lógico 2 → Bloque físico 1
-         Bloque lógico 3 → Bloque físico 1
+         Bloque lógico 2 → Bloque físico 0
+         Bloque lógico 3 → Bloque físico 0
       Total de bloques: 4
    [BLOCK] Bloques lógicos: 4 archivos .dat
 
@@ -224,12 +224,12 @@ Total de archivos base: 2
    [META] Metadata:
       Tamaño: 64 bytes
       Estado: COMMITED
-      Bloques físicos asignados: [2,10,1,1]
+      Bloques físicos asignados: [1,10,0,0]
       Mapeo lógico → físico:
-         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 0 → Bloque físico 1
          Bloque lógico 1 → Bloque físico 10
-         Bloque lógico 2 → Bloque físico 1
-         Bloque lógico 3 → Bloque físico 1
+         Bloque lógico 2 → Bloque físico 0
+         Bloque lógico 3 → Bloque físico 0
       Total de bloques: 4
    [BLOCK] Bloques lógicos: 4 archivos .dat
 
@@ -237,12 +237,12 @@ Total de archivos base: 2
    [META] Metadata:
       Tamaño: 64 bytes
       Estado: COMMITED
-      Bloques físicos asignados: [2,11,1,1]
+      Bloques físicos asignados: [1,11,0,0]
       Mapeo lógico → físico:
-         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 0 → Bloque físico 1
          Bloque lógico 1 → Bloque físico 11
-         Bloque lógico 2 → Bloque físico 1
-         Bloque lógico 3 → Bloque físico 1
+         Bloque lógico 2 → Bloque físico 0
+         Bloque lógico 3 → Bloque físico 0
       Total de bloques: 4
    [BLOCK] Bloques lógicos: 4 archivos .dat
 
@@ -250,12 +250,12 @@ Total de archivos base: 2
    [META] Metadata:
       Tamaño: 64 bytes
       Estado: COMMITED
-      Bloques físicos asignados: [2,12,1,1]
+      Bloques físicos asignados: [1,12,0,0]
       Mapeo lógico → físico:
-         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 0 → Bloque físico 1
          Bloque lógico 1 → Bloque físico 12
-         Bloque lógico 2 → Bloque físico 1
-         Bloque lógico 3 → Bloque físico 1
+         Bloque lógico 2 → Bloque físico 0
+         Bloque lógico 3 → Bloque físico 0
       Total de bloques: 4
    [BLOCK] Bloques lógicos: 4 archivos .dat
 
@@ -263,12 +263,12 @@ Total de archivos base: 2
    [META] Metadata:
       Tamaño: 64 bytes
       Estado: COMMITED
-      Bloques físicos asignados: [2,23,1,1]
+      Bloques físicos asignados: [1,23,0,0]
       Mapeo lógico → físico:
-         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 0 → Bloque físico 1
          Bloque lógico 1 → Bloque físico 23
-         Bloque lógico 2 → Bloque físico 1
-         Bloque lógico 3 → Bloque físico 1
+         Bloque lógico 2 → Bloque físico 0
+         Bloque lógico 3 → Bloque físico 0
       Total de bloques: 4
    [BLOCK] Bloques lógicos: 4 archivos .dat
 
@@ -276,12 +276,12 @@ Total de archivos base: 2
    [META] Metadata:
       Tamaño: 64 bytes
       Estado: COMMITED
-      Bloques físicos asignados: [2,15,1,1]
+      Bloques físicos asignados: [1,15,0,0]
       Mapeo lógico → físico:
-         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 0 → Bloque físico 1
          Bloque lógico 1 → Bloque físico 15
-         Bloque lógico 2 → Bloque físico 1
-         Bloque lógico 3 → Bloque físico 1
+         Bloque lógico 2 → Bloque físico 0
+         Bloque lógico 3 → Bloque físico 0
       Total de bloques: 4
    [BLOCK] Bloques lógicos: 4 archivos .dat
 
@@ -289,12 +289,12 @@ Total de archivos base: 2
    [META] Metadata:
       Tamaño: 64 bytes
       Estado: COMMITED
-      Bloques físicos asignados: [2,16,1,1]
+      Bloques físicos asignados: [1,16,0,0]
       Mapeo lógico → físico:
-         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 0 → Bloque físico 1
          Bloque lógico 1 → Bloque físico 16
-         Bloque lógico 2 → Bloque físico 1
-         Bloque lógico 3 → Bloque físico 1
+         Bloque lógico 2 → Bloque físico 0
+         Bloque lógico 3 → Bloque físico 0
       Total de bloques: 4
    [BLOCK] Bloques lógicos: 4 archivos .dat
 
@@ -302,12 +302,12 @@ Total de archivos base: 2
    [META] Metadata:
       Tamaño: 64 bytes
       Estado: COMMITED
-      Bloques físicos asignados: [2,13,1,1]
+      Bloques físicos asignados: [1,13,0,0]
       Mapeo lógico → físico:
-         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 0 → Bloque físico 1
          Bloque lógico 1 → Bloque físico 13
-         Bloque lógico 2 → Bloque físico 1
-         Bloque lógico 3 → Bloque físico 1
+         Bloque lógico 2 → Bloque físico 0
+         Bloque lógico 3 → Bloque físico 0
       Total de bloques: 4
    [BLOCK] Bloques lógicos: 4 archivos .dat
 
@@ -315,12 +315,12 @@ Total de archivos base: 2
    [META] Metadata:
       Tamaño: 64 bytes
       Estado: COMMITED
-      Bloques físicos asignados: [2,14,1,1]
+      Bloques físicos asignados: [1,14,0,0]
       Mapeo lógico → físico:
-         Bloque lógico 0 → Bloque físico 2
+         Bloque lógico 0 → Bloque físico 1
          Bloque lógico 1 → Bloque físico 14
-         Bloque lógico 2 → Bloque físico 1
-         Bloque lógico 3 → Bloque físico 1
+         Bloque lógico 2 → Bloque físico 0
+         Bloque lógico 3 → Bloque físico 0
       Total de bloques: 4
    [BLOCK] Bloques lógicos: 4 archivos .dat
 
@@ -1015,9 +1015,9 @@ Total de tags: 21
       - files/RESIDENT_EVIL/5/logical_blocks/000000.dat
       - files/RESIDENT_EVIL/Outbreak_File_2/logical_blocks/000000.dat
       - files/RESIDENT_EVIL/2/logical_blocks/000000.dat
-      - physical_blocks/block0002.dat
+      - physical_blocks/block0001.dat
 
-[OK] Deduplicación detectada: 44 bloques con contenido idéntico
+[OK] Deduplicación detectada: 43 bloques con contenido idéntico
    Hash MD5: 1e4a1b03d1b6cd8a174a826f76e009f4
       - files/initial_file/BASE/logical_blocks/000000.dat
       - files/RESIDENT_EVIL/7/logical_blocks/000002.dat
@@ -1061,7 +1061,6 @@ Total de tags: 21
       - files/RESIDENT_EVIL/Outbreak_File_2/logical_blocks/000003.dat
       - files/RESIDENT_EVIL/2/logical_blocks/000002.dat
       - files/RESIDENT_EVIL/2/logical_blocks/000003.dat
-      - physical_blocks/block0001.dat
       - physical_blocks/block0000.dat
 
 [OK] Deduplicación detectada: 2 bloques con contenido idéntico
@@ -1155,19 +1154,19 @@ Total de tags: 21
       - physical_blocks/block0018.dat
 
 Estadísticas de deduplicación:
-   Total de bloques: 103
+   Total de bloques: 102
    Bloques únicos: 21
-   Bloques deduplicados: 82
+   Bloques deduplicados: 81
    Ratio de deduplicación: 79%
 
 ========================================
 6. ESTADÍSTICAS GENERALES
 ========================================
 Uso de espacio en disco:
-372K	/home/utnso/storage
+368K	/home/utnso/storage
 
 Distribución de archivos por tipo:
-   Total de archivos: 127
+   Total de archivos: 126
    Total de directorios: 47
 
 Archivos más grandes:
@@ -1177,7 +1176,7 @@ Archivos más grandes:
    /home/utnso/storage/files/RESIDENT_EVIL/4_Remake/metadata.config (45)
    /home/utnso/storage/files/RESIDENT_EVIL/3_Remake/metadata.config (45)
 
-Uso del filesystem: 195323 / 65536 bytes (298%)
+Uso del filesystem: 195307 / 65536 bytes (298%)
    [█████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████] 298%
 
 ========================================
@@ -1213,7 +1212,6 @@ Uso del filesystem: 195323 / 65536 bytes (298%)
 ├── physical_blocks
 │   ├── block0000.dat
 │   ├── block0001.dat
-│   ├── block0002.dat
 │   ├── block0003.dat
 │   ├── block0004.dat
 │   ├── block0005.dat
@@ -1235,7 +1233,7 @@ Uso del filesystem: 195323 / 65536 bytes (298%)
 │   └── block0023.dat
 └── superblock.config
 
-25 directories, 25 files
+25 directories, 24 files
 
 ========================================
 8. VALIDACIÓN DE INTEGRIDAD

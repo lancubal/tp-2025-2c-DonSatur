@@ -213,21 +213,11 @@ bool ejecutar_write(t_instruccion* instruccion) {
         return false;
     }
 
-    // Convertir dirección base a número de bloque
-    int block_size = obtener_block_size();
-    int numero_bloque = direccion_a_bloque(instruccion->direccion_base, block_size);
+    // WRITE solo escribe en memoria interna del Worker
+    // Las páginas modificadas se sincronizarán al Storage durante FLUSH/COMMIT/END
+    log_debug(logger, "[EJECUTAR WRITE] Escritura completada en memoria interna de %s:%s",
+              instruccion->archivo, instruccion->tag);
 
-    // Notificar la escritura al Storage
-    if (!notificar_escritura_storage(instruccion->archivo, instruccion->tag,
-                                   numero_bloque, query_actual->query_id)) {
-        log_error(logger, "[EJECUTAR WRITE] Error al notificar escritura al Storage");
-        return false;
-    }
-
-    log_debug(logger, "[EJECUTAR WRITE] Escritura completada de %s:%s (bloque %d)",
-              instruccion->archivo, instruccion->tag, numero_bloque);
-    log_debug(logger, "[EJECUTAR WRITE] Escritura completada de %s:%s (bloque %d)",
-              instruccion->archivo, instruccion->tag, numero_bloque);
     return true;
 }
 

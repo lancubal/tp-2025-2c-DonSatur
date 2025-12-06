@@ -262,18 +262,16 @@ void inicializar_estructuras_fs() {
         exit(EXIT_FAILURE);
     }
 
-    // Calcular y agregar hash del bloque 0
-    char* hash_bloque_0 = calcular_hash_md5(block_content, fs_superblock->block_size);
-    if (hash_bloque_0) {
-        agregar_hash_entry(hash_bloque_0, 0);
-        free(hash_bloque_0);
-    }
-
     // Agregar bloque al tag
     if (!agregar_bloque_a_tag("initial_file", "BASE", 0)) {
         log_error(logger, "Error al agregar bloque 0 al tag BASE");
         free(block_content);
         exit(EXIT_FAILURE);
+    }
+
+    char* hash_bloque_0 = calcular_hash_md5(block_content, fs_superblock->block_size);
+    if (!hash_bloque_0) {
+        log_warning(logger, "[INIT] No se pudo calcular hash del bloque 0");
     }
 
     // Actualizar metadata del tag como COMMITED
@@ -305,6 +303,21 @@ void inicializar_estructuras_fs() {
     if (!cargar_hash_index_desde_archivo(hashindex_path)) {
         log_error(logger, "Error al cargar índice de hash en memoria después de crearlo");
         exit(EXIT_FAILURE);
+    }
+
+    // Agregar hash del bloque 0 al índice
+    if (hash_bloque_0) {
+        log_info(logger, "[INIT] Agregando hash del bloque físico 0 (initial_file:BASE) al índice: %.16s...", hash_bloque_0);
+        agregar_hash_entry(hash_bloque_0, 0);
+
+        // Guardar el índice actualizado en disco
+        if (!guardar_hash_index_en_archivo(hashindex_path)) {
+            log_error(logger, "Error al guardar índice de hash actualizado después de agregar bloque 0");
+        } else {
+            log_debug(logger, "[INIT] Índice de hash guardado con hash del bloque 0");
+        }
+
+        free(hash_bloque_0);
     }
 
     log_debug(logger, "Estructuras FS cargadas en memoria correctamente");
