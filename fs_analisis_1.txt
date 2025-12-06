@@ -49,12 +49,12 @@ Total de archivos base: 2
    [META] Metadata:
       Tamaño: 64 bytes
       Estado: COMMITED
-      Bloques físicos asignados: [2,1,1,1]
+      Bloques físicos asignados: [1,0,0,0]
       Mapeo lógico → físico:
-         Bloque lógico 0 → Bloque físico 2
-         Bloque lógico 1 → Bloque físico 1
-         Bloque lógico 2 → Bloque físico 1
-         Bloque lógico 3 → Bloque físico 1
+         Bloque lógico 0 → Bloque físico 1
+         Bloque lógico 1 → Bloque físico 0
+         Bloque lógico 2 → Bloque físico 0
+         Bloque lógico 3 → Bloque físico 0
       Total de bloques: 4
    [BLOCK] Bloques lógicos: 4 archivos .dat
 
@@ -117,31 +117,30 @@ Total de tags: 2
 [OK] Deduplicación detectada: 2 bloques con contenido idéntico
    Hash MD5: 1db8a6959cf02e90b46ffb6b6eba7557
       - files/RESIDENT_EVIL/0/logical_blocks/000000.dat
-      - physical_blocks/block0002.dat
+      - physical_blocks/block0001.dat
 
-[OK] Deduplicación detectada: 6 bloques con contenido idéntico
+[OK] Deduplicación detectada: 5 bloques con contenido idéntico
    Hash MD5: 1e4a1b03d1b6cd8a174a826f76e009f4
       - files/initial_file/BASE/logical_blocks/000000.dat
       - files/RESIDENT_EVIL/0/logical_blocks/000002.dat
       - files/RESIDENT_EVIL/0/logical_blocks/000003.dat
       - files/RESIDENT_EVIL/0/logical_blocks/000001.dat
-      - physical_blocks/block0001.dat
       - physical_blocks/block0000.dat
 
 Estadísticas de deduplicación:
-   Total de bloques: 8
+   Total de bloques: 7
    Bloques únicos: 2
-   Bloques deduplicados: 6
-   Ratio de deduplicación: 75%
+   Bloques deduplicados: 5
+   Ratio de deduplicación: 71%
 
 ========================================
 6. ESTADÍSTICAS GENERALES
 ========================================
 Uso de espacio en disco:
-68K	/home/utnso/storage
+64K	/home/utnso/storage
 
 Distribución de archivos por tipo:
-   Total de archivos: 13
+   Total de archivos: 12
    Total de directorios: 9
 
 Archivos más grandes:
@@ -151,7 +150,7 @@ Archivos más grandes:
    /home/utnso/storage/files/initial_file/BASE/metadata.config (38)
    /home/utnso/storage/superblock.config (28)
 
-Uso del filesystem: 37620 / 65536 bytes (57%)
+Uso del filesystem: 37604 / 65536 bytes (57%)
    [████████████████████████████░░░░░░░░░░░░░░░░░░░░░░░] 57%
 
 ========================================
@@ -167,11 +166,10 @@ Uso del filesystem: 37620 / 65536 bytes (57%)
 │       └── 0
 ├── physical_blocks
 │   ├── block0000.dat
-│   ├── block0001.dat
-│   └── block0002.dat
+│   └── block0001.dat
 └── superblock.config
 
-6 directories, 6 files
+6 directories, 5 files
 
 ========================================
 8. VALIDACIÓN DE INTEGRIDAD
