@@ -68,6 +68,6 @@ void storage_send_error_response(int client_socket, storage_error_t error_code) 
     // Log del error enviado
     extern t_log* logger;
     if (logger) {
-        log_info(logger, "[STORAGE ERROR] Enviado error %d al Worker: %s", error_code, error_message);
+        log_debug(logger, "[STORAGE ERROR] Enviado error %d al Worker: %s", error_code, error_message);
     }
 }

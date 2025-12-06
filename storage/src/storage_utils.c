@@ -307,7 +307,7 @@ void inicializar_estructuras_fs() {
 
     // Agregar hash del bloque 0 al índice
     if (hash_bloque_0) {
-        log_info(logger, "[INIT] Agregando hash del bloque físico 0 (initial_file:BASE) al índice: %.16s...", hash_bloque_0);
+        log_debug(logger, "[INIT] Agregando hash del bloque físico 0 (initial_file:BASE) al índice: %.16s...", hash_bloque_0);
         agregar_hash_entry(hash_bloque_0, 0);
 
         // Guardar el índice actualizado en disco
